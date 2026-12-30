@@ -6,6 +6,7 @@ See docs/MODULES.md for the contract.
 import functools
 import importlib
 import importlib.util
+import annotationlib
 import inspect
 import logging
 import pkgutil
@@ -161,7 +162,9 @@ class Registry:
             raise ApiError(f"Unknown or disabled feature: {method}")
         params = params or {}
         try:
-            inspect.signature(func).bind(**params)
+            # STRING: never evaluate annotations. A module with a method called
+            # "list" would otherwise turn `list | None` into an error on every call.
+            inspect.signature(func, annotation_format=annotationlib.Format.STRING).bind(**params)
         except TypeError as exc:
             raise ApiError(f"Bad parameters for {method}: {exc}") from None
         return func(**params)
