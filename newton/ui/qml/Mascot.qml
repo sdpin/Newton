@@ -64,10 +64,51 @@ Window {
             anchors.centerIn: parent
             scale: companion.size / 128
 
-            readonly property color body: companion.bodyColor
-            readonly property color ink: "#fff9ee"
-            readonly property color spark: "#f2b134"
+            readonly property var look: companion.look
+            readonly property color body: look.bodyColor
+            readonly property color spark: look.spark
             property real blink: 1
+            property real glance: 0
+
+            // Shape for the morphing preset: two ripples and a squash, eased without overshoot.
+            property real ripple2: look.morph && win.mood === "responding" ? 0.07 : 0
+            property real ripple3: !look.morph ? 0 : win.mood === "celebrating" ? 0.13 : win.mood === "thinking" ? 0.08 : 0
+            property real wide: win.mood === "sleeping" ? 1.12 : win.mood === "listening" ? 0.92 : win.mood === "hover" ? 1.04 : 1
+            property real tall: win.mood === "sleeping" ? 0.84 : win.mood === "listening" ? 1.08 : win.mood === "hover" ? 0.97 : 1
+            Behavior on ripple2 { enabled: win.animate; NumberAnimation { duration: 320; easing.type: Easing.OutExpo } }
+            Behavior on ripple3 { enabled: win.animate; NumberAnimation { duration: 320; easing.type: Easing.OutExpo } }
+            Behavior on wide { enabled: win.animate; NumberAnimation { duration: 260; easing.type: Easing.OutExpo } }
+            Behavior on tall { enabled: win.animate; NumberAnimation { duration: 260; easing.type: Easing.OutExpo } }
+
+            function blobPath(a2, a3) {
+                let path = ""
+                for (let i = 0; i < 48; i++) {
+                    const t = i / 48 * 2 * Math.PI
+                    const r = 37 * (1 + a2 * Math.cos(2 * t) + a3 * Math.cos(3 * t + Math.PI / 2))
+                    path += (i ? " L" : "M") + (64 + r * Math.cos(t)).toFixed(2) + " " + (74 + r * Math.sin(t)).toFixed(2)
+                }
+                return path + " Z"
+            }
+
+            component Part: Shape {
+                required property var modelData
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                transform: Rotation {
+                    origin.x: modelData.wiggle ? modelData.wiggle[0] : 0
+                    origin.y: modelData.wiggle ? modelData.wiggle[1] : 0
+                    angle: modelData.wiggle && (win.mood === "hover" || win.mood === "celebrating") ? -12 : 0
+                    Behavior on angle { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                }
+                ShapePath {
+                    fillColor: modelData.fill
+                    strokeColor: modelData.stroke
+                    strokeWidth: modelData.width > 0 ? modelData.width : -1
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    PathSvg { path: modelData.d }
+                }
+            }
 
             Rectangle { x: 30; y: 113; width: 68; height: 10; radius: 5; color: "#000000"; opacity: 0.18 }
 
@@ -77,67 +118,81 @@ Window {
                 height: 128
                 property real hop: 0
                 transform: [
-                    Scale { origin.x: 64; origin.y: 111; yScale: win.mood === "sleeping" ? 0.92 : 1 },
+                    Scale { origin.x: 64; origin.y: 111; xScale: art.wide; yScale: art.tall },
                     Translate { y: character.hop }
                 ]
 
+                Repeater { model: art.look.behind; delegate: Part {} }
                 Shape {
                     anchors.fill: parent
                     preferredRendererType: Shape.CurveRenderer
                     ShapePath {
                         fillColor: art.body
                         strokeColor: "transparent"
-                        PathSvg { path: "M47 30 H74 L98 54 C101 66 104 77 104 89 C104 104 89 111 64 111 C39 111 24 104 24 89 C24 72 27 55 30 45 C33 35 38 30 47 30 Z" }
+                        PathSvg { path: art.look.morph ? art.blobPath(art.ripple2, art.ripple3) : art.look.body }
                     }
                 }
-                Shape {
-                    id: fold
-                    anchors.fill: parent
-                    preferredRendererType: Shape.CurveRenderer
-                    transform: Rotation {
-                        origin.x: 74; origin.y: 54
-                        angle: win.mood === "hover" || win.mood === "celebrating" ? -12 : 0
-                        Behavior on angle { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
+                Repeater { model: art.look.front; delegate: Part {} }
+
+                Item {
+                    width: 128
+                    height: 128
+                    transform: Translate { x: art.glance }
+
+                    Repeater {
+                        model: art.look.eyes.style === "happy" ? [] : art.look.eyes.centers
+                        Rectangle {
+                            required property var modelData
+                            x: modelData[0] - width / 2
+                            y: modelData[1] - height / 2
+                            width: art.look.eyes.w
+                            height: art.look.eyes.h
+                            radius: art.look.eyes.style === "square" ? 3 : width / 2
+                            color: art.look.eyes.color
+                            transform: Scale {
+                                origin.y: art.look.eyes.h / 2
+                                yScale: win.mood === "sleeping" ? 0.15 : art.blink
+                            }
+                        }
                     }
-                    ShapePath {
-                        fillColor: art.spark
-                        strokeColor: "transparent"
-                        PathSvg { path: "M74 30 L98 54 H81 C77 54 74 51 74 47 Z" }
-                    }
-                }
-                Repeater {
-                    model: [45, 71]
-                    Rectangle {
-                        required property int modelData
-                        x: modelData; y: 62; width: 8; height: 15; radius: 4
-                        color: art.ink
-                        transform: Scale {
-                            origin.y: 7.5
-                            yScale: win.mood === "sleeping" ? 0.15 : art.blink
+                    Repeater {
+                        model: art.look.eyes.style === "happy" ? art.look.eyes.arcs : []
+                        Shape {
+                            required property var modelData
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath {
+                                strokeColor: art.look.eyes.color
+                                strokeWidth: 4
+                                fillColor: "transparent"
+                                capStyle: ShapePath.RoundCap
+                                PathSvg { path: modelData }
+                            }
                         }
                     }
                 }
+
                 Shape {
                     anchors.fill: parent
-                    visible: win.mood !== "responding"
+                    visible: art.look.mouth.shown && win.mood !== "responding"
                     preferredRendererType: Shape.CurveRenderer
                     ShapePath {
-                        strokeColor: art.ink
+                        strokeColor: art.look.mouth.color
                         strokeWidth: 3
                         fillColor: "transparent"
                         capStyle: ShapePath.RoundCap
-                        PathSvg { path: "M56 87 Q62 91 68 87" }
+                        PathSvg { path: art.look.mouth.smile }
                     }
                 }
                 Shape {
                     anchors.fill: parent
-                    visible: win.mood === "responding"
+                    visible: art.look.mouth.shown && win.mood === "responding"
                     preferredRendererType: Shape.CurveRenderer
-                    transform: Scale { id: mouth; origin.x: 62; origin.y: 85 }
+                    transform: Scale { id: mouth; origin.x: art.look.mouth.x; origin.y: art.look.mouth.y - 3 }
                     ShapePath {
-                        fillColor: art.ink
+                        fillColor: art.look.mouth.color
                         strokeColor: "transparent"
-                        PathSvg { path: "M53 85 H71 C71 91 67 96 62 96 C57 96 53 91 53 85 Z" }
+                        PathSvg { path: art.look.mouth.open }
                     }
                 }
             }
@@ -146,6 +201,7 @@ Window {
                 id: orbit
                 width: 128
                 height: 128
+                visible: art.look.dot || win.mood === "thinking" || win.mood === "listening"
                 Rectangle {
                     x: 103
                     y: win.mood === "sleeping" ? 100 : win.mood === "hover" ? 11 : 17
@@ -188,12 +244,27 @@ Window {
         }
     }
 
-    // Blink now and then: a single short animation, not a loop.
+    // Idle life is only a blink or a glance now and then: short animations, no loop.
     Timer {
         interval: 4000 + Math.random() * 3000
         running: win.visible && win.animate && win.mood !== "sleeping"
         repeat: true
-        onTriggered: { interval = 4000 + Math.random() * 3000; blinkAnimation.start() }
+        onTriggered: {
+            interval = 4000 + Math.random() * 3000
+            if (Math.random() < 0.3 && win.mood === "idle") {
+                glanceAnimation.to = Math.random() < 0.5 ? -3 : 3
+                glanceAnimation.start()
+            } else {
+                blinkAnimation.start()
+            }
+        }
+    }
+    SequentialAnimation {
+        id: glanceAnimation
+        property real to: 3
+        NumberAnimation { target: art; property: "glance"; to: glanceAnimation.to; duration: 140; easing.type: Easing.OutExpo }
+        PauseAnimation { duration: 700 }
+        NumberAnimation { target: art; property: "glance"; to: 0; duration: 180; easing.type: Easing.OutExpo }
     }
     SequentialAnimation {
         id: blinkAnimation

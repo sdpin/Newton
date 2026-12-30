@@ -465,6 +465,25 @@
   document.addEventListener("click", guardLink);
   document.addEventListener("auxclick", guardLink);
 
+  /* Every mascot picture in the window follows the chosen preset. */
+  const paintMascots = () => {
+    if (!G.mascotSrc) return;
+    for (const img of document.querySelectorAll('img[src$="mascot/idle.svg"], img.mascot-img')) {
+      img.classList.add("mascot-img");
+      if (img.getAttribute("src") !== G.mascotSrc) img.src = G.mascotSrc;
+    }
+  };
+  G.svgUrl = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  G.refreshMascot = async () => {
+    try {
+      G.mascotSrc = G.svgUrl((await G.api("app.mascot")).current.svg);
+      paintMascots();
+    } catch (err) {
+      console.warn(err.message); // the built-in picture stays
+    }
+  };
+  new MutationObserver(paintMascots).observe(document.documentElement, { childList: true, subtree: true });
+
   G.start = async () => {
     await connected;
     const [info, settings, modules] = await Promise.all(
@@ -472,9 +491,11 @@
     Object.assign(G, { info, settings, modules });
     G.applyAppearance();
     G.buildNav();
+    await G.refreshMascot();
     G.on("settings.changed", ({ key, value }) => {
       G.settings[key] = value;
       if (key === "theme") G.applyAppearance();
+      if (key === "mascot.preset" || key === "mascot.style" || key === "mascot.eyes") G.refreshMascot();
     });
     G.on("app.navigate", ({ route }) => G.go(route));
     G.on("app.toast", ({ message, kind }) => G.toast(message, { kind }));

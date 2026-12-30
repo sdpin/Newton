@@ -148,7 +148,15 @@ def main() -> int:
         assert registry.call("focus.state")["running"], "timer did not start"
         registry.call("focus.stop")
 
-    for name, action in (("connect your own key", connect), ("ask with a screenshot", ask),
+    def mascot():
+        go("settings/mascot", "document.querySelector('.mascot-card')")
+        before = js("document.querySelector('.brand img').getAttribute('src')")
+        js("$t('.mascot-card', 'Apple').click()")
+        until(f"document.querySelector('.brand img').getAttribute('src') !== {before!r}")
+        assert ctx.settings.get("mascot.preset") == "apple", "preset not saved"
+        wait(400)
+
+    for name, action in (("mascot preset changes", mascot), ("connect your own key", connect), ("ask with a screenshot", ask),
                          ("keep the answer", keep), ("task added", task), ("focus started", focus)):
         step(name, action)
     for line in errors[:10]:

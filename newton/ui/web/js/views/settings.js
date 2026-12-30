@@ -172,13 +172,38 @@
       text("focus.long_break_minutes", "Long break", "number"), toggle("focus.notifications", "Timer notifications"));
   }
 
+  async function looks(box) {
+    const data = await G.api("app.mascot");
+    const pick = async (changes) => {
+      for (const [key, value] of changes) await save(key, value);
+      await looks(box);
+    };
+    const chosen = data.current;
+    const gallery = h("div.mascot-gallery", data.presets.map((p) => h("button.mascot-card", {
+      type: "button", title: p.about, "aria-pressed": String(p.id === chosen.preset),
+      onclick: () => pick([["mascot.preset", p.id], ["mascot.style", p.color]]),
+    }, h("img", { src: G.svgUrl(p.svg), alt: "", width: 72, height: 72 }), h("span", p.name))));
+    const swatches = h("div.swatches", data.colors.map((c) => h("button.swatch", {
+      type: "button", "aria-label": `Colour ${c.id}`, "aria-pressed": String(c.id === chosen.color),
+      style: { backgroundColor: c.hex }, onclick: () => pick([["mascot.style", c.id]]),
+    })));
+    const eyes = G.select(data.eyes.map((e) => [e.id, e.name]), chosen.eyes, (v) => pick([["mascot.eyes", v]]));
+    eyes.setAttribute("aria-label", "Eyes");
+    box.replaceChildren(
+      h("div.mascot-preview", h("img", { src: G.svgUrl(chosen.svg), alt: "Your mascot", width: 112, height: 112 }),
+        h("div.stack", h("h3", "Look"), h("p.muted.small", "Pick a character, then make it yours."))),
+      gallery, row("Colour", null, swatches), row("Eyes", null, eyes));
+  }
+
   function mascot(body) {
+    const look = h("div.stack");
+    looks(look);
     const items = [["capture", "Ask about screen"], ["lens", "Google Lens"], ["chat", "Question box"], ["timer", "Timer"], ["tasks", "Tasks"], ["dashboard", "Open app"]];
     body.append(
+      look,
       toggle("mascot.visible", "Show the mascot"),
       toggle("mascot.hide_in_fullscreen", "Hide in full screen", "Stay out of the way of videos and games"),
       row("Size", null, G.select([[72, "Small"], [96, "Medium"], [128, "Large"]], G.settings["mascot.size"], (v) => save("mascot.size", Number(v)))),
-      row("Colour", null, G.select([["default", "Teal"], ["ocean", "Ocean"], ["plum", "Plum"], ["coral", "Coral"], ["graphite", "Graphite"]], G.settings["mascot.style"], (v) => save("mascot.style", v))),
       h("h3", "Quick panel"),
       ...items.map(([id, label]) => row(label, null, G.toggle(G.settings["quick_panel.items"].includes(id), (on) =>
         save("quick_panel.items", items.map((i) => i[0]).filter((x) => (x === id ? on : G.settings["quick_panel.items"].includes(x)))), label))));

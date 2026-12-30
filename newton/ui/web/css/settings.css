@@ -9,3 +9,14 @@
 .wrap-anywhere { overflow-wrap: anywhere; user-select: text; }
 .notices { font-size: var(--text-md); user-select: text; }
 .setting-input.input.role-select { width: 20rem; }
+
+.mascot-preview { display: flex; align-items: center; gap: var(--space-4); }
+.mascot-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: var(--space-3); }
+.mascot-card { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-3);
+  background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border);
+  border-radius: 12px; cursor: pointer; font: inherit; transition: transform 160ms ease-out; }
+.mascot-card:hover { transform: translateY(-2px); }
+.mascot-card[aria-pressed="true"] { border-color: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent); }
+.swatches { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
+.swatch { width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 2px solid var(--color-border); cursor: pointer; }
+.swatch[aria-pressed="true"] { border-color: var(--color-text); }

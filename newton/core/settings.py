@@ -15,7 +15,9 @@ DEFAULTS = {
     "mascot.size": 96,
     "mascot.margin_right": 24,
     "mascot.margin_bottom": 24,
-    "mascot.style": "default",
+    "mascot.style": "default",  # body colour
+    "mascot.preset": "classic",
+    "mascot.eyes": "auto",
     "mascot.hide_in_fullscreen": True,
     "quick_panel.items": ["capture", "lens", "chat", "timer", "tasks", "dashboard"],
     "capture.delay_ms": 250,

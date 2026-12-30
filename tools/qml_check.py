@@ -31,6 +31,7 @@ from PySide6.QtQuick import QQuickWindow  # noqa: E402,F401  (types the QML root
 from PySide6.QtTest import QTest  # noqa: E402
 
 from newton import bootstrap  # noqa: E402
+from newton.core import mascots  # noqa: E402
 from newton.core.secrets import SecretStore  # noqa: E402
 from newton.desktop import companion as companion_module  # noqa: E402
 
@@ -136,6 +137,34 @@ def main(argv):
             wait(350)
             moods.append(shot(mascot, output / f"mascot-{mood}.png", "#5b6470"))
         sheet(moods, output / "mascot-all.png")
+
+        # Every preset, one row each, in the moods that change the drawing most.
+        rows = []
+        for preset, data in mascots.PRESETS.items():
+            companion._on_event("chat.done", {"conversation_id": 1})
+            companion.set_capturing(False)
+            companion._wake()
+            ctx.settings.set("mascot.preset", preset)
+            ctx.settings.set("mascot.style", data["color"])
+            row = []
+            for mood in ("idle", "hover", "thinking", "responding", "sleeping"):
+                enter(mood, companion, mascot)
+                wait(450)
+                row.append(shot(mascot, output / f"preset-{preset}-{mood}.png", "#5b6470"))
+                if mood == "responding":
+                    companion._on_event("chat.done", {"conversation_id": 1})
+            rows.append(row)
+        ctx.settings.set("mascot.preset", "classic")
+        ctx.settings.set("mascot.style", "default")
+        width = sum(i.width() for i in rows[0])
+        grid = QImage(width, sum(r[0].height() for r in rows), QImage.Format.Format_ARGB32)
+        grid.fill(QColor("#808080"))
+        painter = QPainter(grid)
+        for y, row in enumerate(rows):
+            for x, image in enumerate(row):
+                painter.drawImage(x * image.width(), y * image.height(), image)
+        painter.end()
+        grid.save(str(output / "presets.png"))
 
         panels = []
         for theme in ("dark", "light"):

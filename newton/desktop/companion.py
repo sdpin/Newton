@@ -11,19 +11,19 @@ from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtQml import QQmlApplicationEngine
 from shiboken6 import delete
 
+from newton.core import mascots
 from newton.core.registry import ApiError
 from newton.runtime import ROOT
 
 log = logging.getLogger(__name__)
 
 QML = ROOT / "newton" / "ui" / "qml"
-STYLES = {"default": "#1f8a7e", "ocean": "#2f6db5", "plum": "#7a4f8f",
-          "coral": "#b9503a", "graphite": "#55554f"}
 SLEEP_AFTER_MS = 5 * 60 * 1000
 
 
 class Companion(QObject):
     changed = Signal()
+    lookChanged = Signal()  # separate, so a ticking timer does not redraw the mascot
     _incoming = Signal(str, object)
 
     def __init__(self, ctx, registry, desktop, parent=None):
@@ -113,6 +113,9 @@ class Companion(QObject):
             return
         elif topic != "settings.changed":
             return
+        elif str(payload.get("key", "")) in ("mascot.preset", "mascot.style", "mascot.eyes"):
+            self.lookChanged.emit()
+            return
         elif str(payload.get("key", "")).startswith("focus."):
             self._refresh_timer()
             return
@@ -177,7 +180,12 @@ class Companion(QObject):
     statusText = Property(str, _status, notify=changed)
     theme = Property(str, lambda self: self.desktop.appearance_theme(), notify=changed)
     size = Property(int, lambda self: max(56, min(int(self._setting("mascot.size")), 180)), notify=changed)
-    bodyColor = Property(str, lambda self: STYLES.get(self._setting("mascot.style"), STYLES["default"]), notify=changed)
+    def _current_look(self):
+        return mascots.look(self._setting("mascot.preset"), self._setting("mascot.style"),
+                            self._setting("mascot.eyes"))
+
+    look = Property("QVariantMap", _current_look, notify=lookChanged)
+    bodyColor = Property(str, lambda self: self._current_look()["bodyColor"], notify=lookChanged)
     marginRight = Property(int, lambda self: int(self._setting("mascot.margin_right")), notify=changed)
     marginBottom = Property(int, lambda self: int(self._setting("mascot.margin_bottom")), notify=changed)
     mascotVisible = Property(bool, lambda self: bool(self._setting("mascot.visible")), notify=changed)

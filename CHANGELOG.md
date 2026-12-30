@@ -1,8 +1,10 @@
 # Changelog
 
 ## 0.1.0 - unreleased
-- Desktop app shell, mascot, quick panel and region capture.
-- AI providers, Gemini primary.
-- Tasks, focus, study, calendar, notes and PDF modules.
-- Install and uninstall scripts and handover documents.
-- Google Lens search: in progress.
+- Desktop shell: mascot with eight original presets, quick panel, tray, shortcuts, region capture.
+- Bring-your-own-key providers: Gemini, Anthropic, OpenAI, OpenRouter, custom endpoints, Ollama.
+- Doubt chat with tutor modes, image and PDF attachments, subjects, saved answers and search.
+- Tasks and JEE checklists, focus timer, progress and weekly report, calendar, notes, PDF reader,
+  research, weather, Google Lens search.
+- Install and uninstall scripts, backup and restore.
+- Fake provider and end-to-end checks.

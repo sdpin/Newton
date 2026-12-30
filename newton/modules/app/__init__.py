@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 
 import newton
+from newton.core import mascots
 from newton import __version__
 from newton.core.registry import ApiError, Module, background
 from newton.core.settings import DEFAULTS
@@ -43,6 +44,7 @@ class AppModule(Module):
             "backups": self.backups,
             "restore": background(self.restore),
             "about": self.about,
+            "mascot": self.mascot,
             "wipe": background(self.wipe),
             "open_data_folder": self.open_data_folder,
             "restart": self.restart,
@@ -58,6 +60,20 @@ class AppModule(Module):
             "python": platform.python_version(),
             "data_dir": str(self.ctx.data_dir),
             **(desktop.appearance() if desktop else {"system_theme": "dark", "reduced_motion": False}),
+        }
+
+    def mascot(self):
+        """The presets and the current look, with still pictures for the window."""
+        get = self.ctx.settings.get
+        current = {"preset": get("mascot.preset"), "color": get("mascot.style"), "eyes": get("mascot.eyes")}
+        return {
+            "presets": [{"id": key, "name": p["name"], "about": p["about"], "color": p["color"],
+                         "svg": mascots.svg(mascots.look(key, p["color"]))}
+                        for key, p in mascots.PRESETS.items()],
+            "colors": [{"id": key, "hex": value} for key, value in mascots.COLORS.items()],
+            "eyes": [{"id": key, "name": name} for key, name in mascots.EYES.items()],
+            "current": {**current, "svg": mascots.svg(mascots.look(
+                current["preset"], current["color"], current["eyes"]))},
         }
 
     def set_setting(self, key: str, value):

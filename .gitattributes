@@ -1,0 +1,23 @@
+# Text is stored and checked out with LF everywhere.
+* text=auto eol=lf
+
+# Binary files are never converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.zip binary
+*.zst binary
+*.sqlite3 binary
+
+# Keep GitHub's language statistics about this project's own code.
+newton/ui/web/vendor/** linguist-vendored
+LICENSES/** linguist-vendored
+docs/** linguist-documentation
