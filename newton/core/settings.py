@@ -31,6 +31,9 @@ DEFAULTS = {
     "dashboard.widgets": [],
     "privacy.confirm_external": False,
     "onboarding.done": False,
+    "ai.monthly_token_limit": 0,  # 0 means no limit
+    "weather.city": "",
+    "reminders.enabled": True,
 }
 
 SCHEMA = "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
