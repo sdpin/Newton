@@ -19,3 +19,11 @@ textarea.notes-body { height: 100%; resize: none; font-family: var(--font-mono);
 [data-kind="mock"] { --kind: var(--color-accent); }
 [data-kind="revision"] { --kind: var(--color-success); }
 [data-kind="assignment"] { --kind: var(--color-warning); }
+.cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); }
+.cal-column { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; min-height: 20rem; padding: var(--space-1); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.cal-column.today { border-color: var(--color-accent); }
+.cal-column-head, .cal-entry { border: 0; background: none; color: var(--color-text); font: inherit; cursor: pointer; border-radius: var(--radius-sm); }
+.cal-column-head { font-weight: var(--weight-bold); padding: var(--space-1); }
+.cal-entry { display: flex; flex-direction: column; text-align: left; font-size: var(--text-sm); padding: var(--space-1); border-left: 3px solid var(--kind, var(--color-border-strong)); overflow-wrap: anywhere; }
+.cal-column-head:hover, .cal-entry:hover { background: var(--color-hover); }
+[data-kind="task"] { --kind: var(--color-physics); }

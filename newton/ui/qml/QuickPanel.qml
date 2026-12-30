@@ -47,6 +47,7 @@ Window {
         property string label
         property bool primary: false
         property bool quiet: false
+        property bool leading: false
         signal clicked()
         implicitHeight: 34
         implicitWidth: caption.implicitWidth + 24
@@ -62,7 +63,8 @@ Window {
         Keys.onSpacePressed: clicked()
         Text {
             id: caption
-            anchors.centerIn: parent
+            anchors.verticalCenter: parent.verticalCenter
+            x: press.leading ? 8 : (parent.width - width) / 2
             text: press.label
             color: press.primary ? panel.onAccent : press.quiet ? panel.soft : panel.text
             font.pixelSize: 13
@@ -164,6 +166,7 @@ Window {
                         required property var modelData
                         Layout.fillWidth: true
                         quiet: true
+                        leading: true
                         label: "○  " + (modelData.title.length > 36 ? modelData.title.slice(0, 35) + "…" : modelData.title)
                         Accessible.name: "Complete " + modelData.title
                         onClicked: companion.completeTask(modelData.id)

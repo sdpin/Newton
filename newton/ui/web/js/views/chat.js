@@ -1,14 +1,40 @@
 (function () {
   "use strict";
   const G = window.Newton, h = G.h;
-  let draft = "", mode = "";
+  let draft = "", mode = "", filter = "";
+  const MAX_PDF = 12 * 1024 * 1024;
+  const subjectOptions = (none) => [["", none], ...Object.entries(G.subjects)];
 
-  const clean = (text) => (text || "").replace(/\n?<!(-(-(j(e(e[\s\S]*)?)?)?)?)?$/, "");
+  /* Drop tag comments, including one that is still streaming in. */
+  const clean = (text) => (text || "").replace(/<!--\s*jee\b[^<>]*-->/g, "")
+    .replace(/\n?<!(-(-(\s*(j(e(e[^<>]*)?)?)?)?)?)?$/, "");
+
+  const isPdf = (a) => a.mime === "application/pdf";
+  const pdfChip = (a) => h("div.pdf-chip", { title: a.name }, G.icon("file-text", 20),
+    h("span.truncate", a.name), h("span.muted", `${a.pages} ${a.pages === 1 ? "page" : "pages"}`));
+
+  /* Extra params for a send, or null if the user declined to upload their files. */
+  async function consent(params) {
+    if (!G.settings["privacy.confirm_external"]) return {};
+    const out = await G.api("chat.outgoing", params);
+    if (!out.confirm) return {};
+    const ok = await G.modal({
+      title: "Send these files?",
+      body: h("div.stack",
+        h("p", "They will leave this computer for ", h("strong", out.host), ", model ", h("strong", out.model), "."),
+        h("div.consent-files", out.attachments.map((a) =>
+          isPdf(a) ? pdfChip(a) : h("img", { src: a.url, alt: a.name })))),
+      actions: (close) => [G.button("Cancel", { onclick: () => close(false) }),
+        G.button("Send", { kind: "primary", onclick: () => close(true) })],
+    });
+    return ok === true ? { confirmed: true } : null;
+  }
 
   async function mount(root, arg) {
     root.classList.add("flush");
-    let id = arg ? Number(arg) : null;
-    let busy = false, query = "", pending = [], disposed = false;
+    const saved = arg === "saved";
+    let id = arg && !saved ? Number(arg) : null;
+    let busy = false, sending = false, query = "", pending = [], disposed = false, picker = null;
     const offs = [], nodes = new Map(), live = new Map();
     const modes = await G.api("chat.modes");
     mode = mode || G.settings["chat.default_mode"] || "teacher";
@@ -16,18 +42,24 @@
     const list = h("ul.chat-list");
     const search = h("input.input", { type: "search", placeholder: "Search doubts…", "aria-label": "Search doubts",
       oninput: (e) => { query = e.target.value; loadList(); } });
+    const subjectFilter = G.select(subjectOptions("All subjects"), filter, (v) => {
+      filter = v; loadList(); if (saved) loadSaved(); });
+    subjectFilter.setAttribute("aria-label", "Filter by subject");
+    const savedButton = G.button("Saved", { icon: "bookmark", kind: "ghost", onclick: () => G.go("chat/saved") });
+    savedButton.setAttribute("aria-pressed", String(saved));
+    const savedList = h("div.thread");
     const title = h("h2.truncate", "New doubt");
     const headActions = h("div.row");
     const thread = h("div.thread");
     const scroller = h("div.messages", thread);
     const tray = h("div.tray");
-    const input = h("textarea", { rows: 2, placeholder: "Ask a doubt. Paste or drop a screenshot.", "aria-label": "Your question",
+    const input = h("textarea", { rows: 2, placeholder: "Ask a doubt. Paste or drop a screenshot or PDF.", "aria-label": "Your question",
       value: draft, oninput: () => { draft = input.value; grow(); } });
     const modeSelect = G.select(modes.map((m) => [m.id, m.label]), mode, (v) => { mode = v; });
     modeSelect.classList.add("auto");
     modeSelect.setAttribute("aria-label", "Tutor mode (Alt+M)");
     const sendButton = G.button("Send", { kind: "primary", icon: "arrow-up", onclick: () => (busy ? stop() : send()) });
-    const file = h("input.hidden", { type: "file", accept: "image/*", multiple: true,
+    const file = h("input.hidden", { type: "file", accept: "image/*,application/pdf,.pdf", multiple: true,
       onchange: () => { addFiles(file.files); file.value = ""; } });
     const where = h("span"), note = h("div.composer-note", where, h("span", "Check important results."));
     const composer = h("div.composer",
@@ -35,14 +67,18 @@
       h("div.composer-bar",
         G.button("", { icon: "scan", kind: "ghost icon-only", title: "Ask about a screen region (Meta+Alt+G)",
           onclick: () => G.try("app.capture") }),
-        G.button("", { icon: "paperclip", kind: "ghost icon-only", title: "Attach images", onclick: () => file.click() }),
+        G.button("", { icon: "paperclip", kind: "ghost icon-only", title: "Attach images or PDFs", onclick: () => file.click() }),
         modeSelect, h("div.spacer"), sendButton, file));
 
+    const main = saved
+      ? h("div.chat-main", h("div.chat-head", h("h2.truncate", "Saved answers")), h("div.messages", savedList))
+      : h("div.chat-main", h("div.chat-head", title, headActions), scroller,
+        h("div.composer-wrap", composer, note));
     root.append(
       h("aside.chat-side",
-        G.button("New doubt", { icon: "plus", onclick: () => G.go("chat") }), search, list),
-      h("div.chat-main", h("div.chat-head", title, headActions), scroller,
-        h("div.composer-wrap", composer, note)));
+        G.button("New doubt", { icon: "plus", onclick: () => G.go("chat") }),
+        savedButton, search, subjectFilter, list),
+      main);
 
     const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 192) + "px"; };
     const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
@@ -53,7 +89,7 @@
     };
 
     async function loadList() {
-      const rows = await G.api("chat.list", { query });
+      const rows = await G.api("chat.list", { query, subject: filter });
       if (disposed) return;
       let group = "";
       list.replaceChildren();
@@ -63,7 +99,23 @@
         list.append(h("li", h("button.chat-item", { "aria-current": row.id === id ? "true" : "false",
           onclick: () => G.go("chat/" + row.id) }, G.subjectMark(row.subject), h("span.truncate", row.title))));
       }
-      if (!rows.length) list.append(h("li.group", query ? "No matches" : "Your doubts will appear here"));
+      if (!rows.length) list.append(h("li.group", query || filter ? "No matches" : "Your doubts will appear here"));
+    }
+
+    async function loadSaved() {
+      const rows = await G.api("chat.bookmarks", { subject: filter });
+      if (disposed) return;
+      savedList.replaceChildren(...rows.map((m) => h("article.card.saved",
+        h("div.row", G.subjectMark(m.subject), h("strong.truncate", m.conversation_title),
+          h("div.spacer"), h("span.muted.small", G.fmt.ago(m.created_at))),
+        m.question && h("p.muted.small.saved-question", m.question),
+        G.md(clean(m.content)),
+        h("div.turn-actions",
+          G.button("Open conversation", { kind: "sm", onclick: () => G.go("chat/" + m.conversation_id) }),
+          G.button("Remove from saved", { kind: "ghost sm", icon: "bookmark", onclick: async () => {
+            await G.try("chat.bookmark", { message_id: m.id, on: false }); loadSaved(); } })))));
+      if (!rows.length) savedList.replaceChildren(G.empty("Nothing saved yet",
+        filter ? "No saved answers for this subject." : "Use the bookmark button under an answer to keep it here."));
     }
 
     function zoom(shot) {
@@ -117,7 +169,7 @@
       if (message.role === "user") {
         return h("div.turn.user",
           message.attachments.length > 0 && h("div.shots", message.attachments.map((a) =>
-            h("img.shot", { src: a.url, alt: "Attached screenshot", onclick: () => zoom(a) }))),
+            isPdf(a) ? pdfChip(a) : h("img.shot", { src: a.url, alt: "Attached screenshot", onclick: () => zoom(a) }))),
           message.content);
       }
       return h("div.turn.assistant",
@@ -139,25 +191,29 @@
       thread.replaceChildren(G.empty("What are you stuck on?",
         "Select a question anywhere on your screen, paste a screenshot, or just type it.",
         h("div.row.wrap", G.button("Ask about my screen", { kind: "primary", icon: "scan", onclick: () => G.try("app.capture") }),
-          G.button("Set up Gemini", { icon: "key-round", onclick: () => G.go("settings/providers") }))));
+          G.button("Add your API key", { icon: "key-round", onclick: () => G.go("settings/providers") }))));
     }
 
     async function load() {
-      nodes.clear(); live.clear(); thread.replaceChildren(); headActions.replaceChildren();
+      nodes.clear(); live.clear(); thread.replaceChildren(); headActions.replaceChildren(); picker = null;
       if (!id) { title.textContent = "New doubt"; setBusy(false); welcome(); return; }
       let data;
       try { data = await G.api("chat.get", { conversation_id: id }); }
       catch (err) { G.toast(err.message, { kind: "error" }); G.go("chat"); return; }
       const c = data.conversation;
       title.textContent = c.title;
-      headActions.append(
+      picker = G.select(subjectOptions("No subject"), c.subject, async (v) => {
+        await G.try("chat.set_subject", { conversation_id: id, subject: v }); loadList(); });
+      picker.classList.add("auto");
+      picker.setAttribute("aria-label", "Subject of this conversation");
+      headActions.append(picker,
         G.button("", { kind: "ghost icon-only", icon: "pin", title: c.pinned ? "Unpin" : "Pin", onclick: async () => {
           await G.try("chat.pin", { conversation_id: id, pinned: !c.pinned }); c.pinned = !c.pinned; loadList(); } }),
         G.button("", { kind: "ghost icon-only", icon: "pencil-line", title: "Rename", onclick: async () => {
           const name = await G.ask("Rename conversation", title.textContent);
           if (name) { await G.try("chat.rename", { conversation_id: id, title: name }); title.textContent = name; loadList(); } } }),
         G.button("", { kind: "ghost icon-only", icon: "trash-2", title: "Delete", onclick: async () => {
-          if (await G.confirm("Delete conversation?", "Its screenshots are deleted too.", { label: "Delete", danger: true })) {
+          if (await G.confirm("Delete conversation?", "Its screenshots and PDFs are deleted too.", { label: "Delete", danger: true })) {
             await G.try("chat.delete", { conversation_id: id }); G.go("chat"); } } }));
       data.messages.forEach(put);
       setBusy(data.busy);
@@ -165,7 +221,8 @@
     }
 
     function drawTray() {
-      tray.replaceChildren(...pending.map((a) => h("figure", h("img", { src: a.url, alt: "Screenshot to send" }),
+      tray.replaceChildren(...pending.map((a) => h("figure",
+        isPdf(a) ? pdfChip(a) : h("img", { src: a.url, alt: "Screenshot to send" }),
         G.button("", { kind: "sm icon-only", icon: "x", title: "Remove", onclick: async () => {
           await G.try("chat.discard_attachment", { attachment_id: a.id });
           pending = pending.filter((p) => p.id !== a.id); drawTray(); } }))));
@@ -173,34 +230,47 @@
 
     function addFiles(files) {
       for (const item of files) {
-        if (!item.type.startsWith("image/")) continue;
+        const pdf = item.type === "application/pdf" || /\.pdf$/i.test(item.name);
+        if (!pdf && !item.type.startsWith("image/")) {
+          G.toast("Only images and PDFs can be attached.", { kind: "error" }); continue;
+        }
+        if (pdf && item.size > MAX_PDF) { G.toast("That PDF is larger than 12 MB.", { kind: "error" }); continue; }
         const reader = new FileReader();
-        reader.onload = () => G.try("chat.attach", { data_b64: String(reader.result).split(",")[1], name: item.name || "pasted.png" });
+        reader.onload = () => G.try("chat.attach", { data_b64: String(reader.result).split(",")[1],
+          name: item.name || (pdf ? "document.pdf" : "pasted.png") });
         reader.readAsDataURL(item);
       }
     }
 
     async function send() {
       const text = input.value.trim();
-      if (!text && !pending.length) return;
+      if (sending || (!text && !pending.length)) return;
+      sending = true;
       try {
-        const sent = await G.api("chat.send", { text, conversation_id: id, attachment_ids: pending.map((a) => a.id), mode });
+        const files = { conversation_id: id, attachment_ids: pending.map((a) => a.id) };
+        const ok = await consent(files);
+        if (!ok || disposed) return;
+        const sent = await G.api("chat.send", { text, ...files, mode, ...ok });
         draft = ""; input.value = ""; pending = []; drawTray(); grow();
         if (!id) G.go("chat/" + sent.conversation_id);
       } catch (err) { G.toast(err.message, { kind: "error", action: /provider|key/i.test(err.message)
           ? { label: "Set up", run: () => G.go("settings/providers") } : undefined }); }
+      finally { sending = false; }
     }
 
     const stop = () => G.try("chat.stop", { conversation_id: id });
     async function regenerate(messageId, as) {
-      if (await G.try("chat.regenerate", { message_id: messageId, mode: as })) load();
+      try {
+        const ok = await consent({ message_id: messageId });
+        if (ok && !disposed && await G.api("chat.regenerate", { message_id: messageId, mode: as, ...ok })) load();
+      } catch (err) { G.toast(err.message, { kind: "error" }); }
     }
 
     async function destination() {
       const d = await G.api("chat.destination");
       if (disposed) return;
       where.textContent = d.error ? d.error : d.local ? `Stays on this computer · ${d.model}`
-        : `Sends your message and images to ${d.host} · ${d.model}`
+        : `Sends your message and files to ${d.host} · ${d.model}`
           + (d.host.includes("googleapis") ? " · free keys: Google may review content" : "");
     }
 
@@ -226,10 +296,15 @@
         }, 120);
       }),
       G.on("chat.done", (e) => {
-        if (e.conversation_id === id) { const follow = atBottom(); put(e.message); setBusy(false); if (follow) toBottom(); }
+        if (e.conversation_id === id) {
+          const follow = atBottom(); put(e.message); setBusy(false); if (follow) toBottom();
+          if (picker && !picker.value && e.message.tags) picker.value = e.message.tags.subject || "";
+        }
         loadList();
       }),
-      G.on("chat.attachment_added", (a) => { if (!pending.some((p) => p.id === a.id)) pending.push(a); drawTray(); input.focus(); }),
+      G.on("chat.attachment_added", (a) => {
+        if (saved) { G.go("chat"); return; }
+        if (!pending.some((p) => p.id === a.id)) pending.push(a); drawTray(); input.focus(); }),
       G.on("providers.changed", destination));
 
     input.addEventListener("keydown", (e) => {
@@ -243,19 +318,30 @@
       }
     });
     input.addEventListener("paste", (e) => {
-      const images = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
-      if (images.length) { e.preventDefault(); addFiles(images); }
+      const files = [...e.clipboardData.files];
+      if (files.length) { e.preventDefault(); addFiles(files); }
     });
-    composer.addEventListener("dragover", (e) => { e.preventDefault(); composer.classList.add("dragging"); });
-    composer.addEventListener("dragleave", () => composer.classList.remove("dragging"));
-    composer.addEventListener("drop", (e) => { e.preventDefault(); composer.classList.remove("dragging"); addFiles(e.dataTransfer.files); });
+    /* Accept a drop anywhere in the conversation, not only on the composer. */
+    if (!saved) {
+      main.addEventListener("dragover", (e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault(); composer.classList.add("dragging"); });
+      main.addEventListener("dragleave", (e) => { if (!main.contains(e.relatedTarget)) composer.classList.remove("dragging"); });
+      main.addEventListener("drop", (e) => {
+        composer.classList.remove("dragging");
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault(); addFiles(e.dataTransfer.files); });
+    }
 
-    pending = await G.api("chat.pending_attachments");
-    drawTray();
-    await load();
+    if (saved) await loadSaved();
+    else {
+      pending = await G.api("chat.pending_attachments");
+      drawTray();
+      await load();
+      destination();
+      input.focus();
+    }
     loadList();
-    destination();
-    input.focus();
     return () => { disposed = true; offs.forEach((off) => off()); };
   }
 

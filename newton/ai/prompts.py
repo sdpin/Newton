@@ -103,6 +103,8 @@ TAG = re.compile(
     r"^<!--jee subject=(physics|chemistry|mathematics) chapter=([a-z0-9-]+) "
     r"difficulty=([1-3])(?: err=([a-z-]+))?-->$"
 )
+# Any tag comment, well formed or not, plus one cut off at the very end.
+TAG_COMMENT = re.compile(r"<!--\s*jee\b(?:[^<>]*-->|[^<>\n]*\Z)")
 
 
 @lru_cache(maxsize=1)
@@ -165,10 +167,13 @@ def user_turn(text: str, has_images: bool) -> str:
 
 
 def split_tags(raw: str):
-    """Remove the trailing machine-readable tag line. Returns (content, tags or None)."""
-    text = raw.rstrip()
-    head, _, last = text.rpartition("\n")
-    match = TAG.match(last.strip())
+    """Remove every machine-readable tag comment. Returns (content, tags or None)."""
+    found = TAG_COMMENT.findall(raw)
+    text = TAG_COMMENT.sub("", raw)
+    if found:
+        text = re.sub(r"\n{3,}", "\n\n", text)
+    text = text.rstrip()
+    match = next(filter(None, (TAG.match(tag) for tag in reversed(found))), None)
     if not match:
         return text, None
     subject, chapter, difficulty, error = match.groups()
@@ -178,4 +183,4 @@ def split_tags(raw: str):
     tags = {"subject": subject, "chapter": chapter, "difficulty": int(difficulty)}
     if error and error != "none":
         tags["error"] = error
-    return head.rstrip(), tags
+    return text, tags

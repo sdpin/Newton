@@ -4,6 +4,22 @@
   const G = window.Newton;
   const h = G.h;
 
+  const cites = (nums) => nums.map((n) => `[${n}]`).join(" ");
+
+  function asNote(data) {
+    const from = (n) => data.sources.find((s) => s.n === n);
+    const blocks = (list) => list.map((b) => (b.heading ? `### ${b.heading}\n\n` : "") +
+      `${b.text} ${b.cites.length ? cites(b.cites) : "(not from sources)"}`).join("\n\n");
+    return [
+      blocks(data.blocks),
+      "## Where sources disagree",
+      (data.disagreements || []).length ? blocks(data.disagreements) : "No disagreement found in the checked quotes.",
+      ...(data.followups || []).map((f) => `## Follow-up: ${f.question}\n\n${blocks(f.blocks)}`),
+      "## Citations",
+      data.evidence.map((e) => `[${e.n}] "${e.quote}" (${from(e.source).title}, ${from(e.source).url})`).join("\n\n"),
+    ].join("\n\n");
+  }
+
   G.view({
     id: "research",
     title: "Research",
@@ -58,17 +74,60 @@
           el.focus();
         };
         const source = (n) => data.sources.find((s) => s.n === n);
+        const block = (b) => h("section.research-block",
+          b.heading && h("h3", b.heading),
+          h("p", b.text, " ", b.cites.map((n) =>
+            h("button.research-cite", { type: "button", title: "Show quote " + n, onclick: () => jump(n) }, `[${n}]`))),
+          !b.cites.length && h("span.chip.warn", "Not from sources"),
+          b.unchecked_numbers.length > 0 &&
+            h("span.chip.warn", "Check numbers: " + b.unchecked_numbers.join(", ")));
+        const followup = (f) => h("section.research-followup", h("h4", f.question), f.blocks.map(block));
+        const thread = h("div.stack", (data.followups || []).map(followup));
+        const subject = G.select([["", "No subject"], ...Object.entries(G.subjects)], "");
+        subject.classList.add("auto");
+        subject.setAttribute("aria-label", "Subject for the note");
+        const save = G.button("Save to notes", { icon: "notebook-pen", kind: "sm", onclick: async () => {
+          save.disabled = true;
+          const fresh = await G.try("research.open", { id: data.id });
+          const note = fresh && await G.try("notes.create",
+            { title: fresh.question.slice(0, 200), body: asNote(fresh), subject: subject.value });
+          if (note) G.toast("Saved to notes", { action: { label: "Open notes", run: () => G.go("notes/" + note.id) } });
+          save.disabled = false;
+        } });
+        const follow = h("input.input", { maxlength: 500, "aria-label": "Follow-up question",
+          placeholder: "Ask a follow-up about this report",
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); ask(); } } });
+        const send = G.button("Ask", { onclick: () => ask() });
+        const waiting = h("p.muted.small.hidden", { role: "status" }, "Writing an answer…");
+        async function ask() {
+          const question = follow.value.trim();
+          if (!question || send.disabled) return;
+          send.disabled = true;
+          waiting.classList.remove("hidden");
+          const answer = await G.try("research.ask", { id: data.id, question });
+          send.disabled = false;
+          waiting.classList.add("hidden");
+          if (!answer) return;
+          data.followups = [...(data.followups || []), answer];
+          thread.append(followup(answer));
+          follow.value = "";
+        }
         report.replaceChildren(
           h("h2", data.question),
+          G.hasModule("notes") && h("div.row", subject, save),
           h("p.muted.small", "Quote checked: each quote below was found on the fetched page. " +
             "That is not the same as fact checked."),
-          ...data.blocks.map((b) => h("section.research-block",
-            b.heading && h("h3", b.heading),
-            h("p", b.text, " ", b.cites.map((n) =>
-              h("button.research-cite", { type: "button", title: "Show quote " + n, onclick: () => jump(n) }, `[${n}]`))),
-            !b.cites.length && h("span.chip.warn", "Not from sources"),
-            b.unchecked_numbers.length > 0 &&
-              h("span.chip.warn", "Check numbers: " + b.unchecked_numbers.join(", ")))),
+          ...data.blocks.map(block),
+          h("h3", "Where sources disagree"),
+          ...((data.disagreements || []).length ? data.disagreements.map(block)
+            : [h("p.muted.small", data.disagreements
+              ? "No disagreement found between the checked quotes. That does not mean none exists."
+              : "This report was saved before disagreements were checked.")]),
+          h("h3", "Follow-up questions"),
+          thread,
+          h("div.row", follow, send),
+          waiting,
+          h("p.muted.small", "Answered by your AI provider from this report's quotes. Nothing new is fetched."),
           h("h3", "Citations"),
           h("ol.research-evidence", data.evidence.map((e) => {
             const from = source(e.source);

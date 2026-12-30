@@ -36,6 +36,20 @@ class TasksFocusTest(unittest.TestCase):
         with self.assertRaises(ApiError):
             self.call("tasks.add", title="  ")
 
+    def test_checklists(self):
+        self.assertEqual(len(self.call("tasks.templates")["subjects"]), 3)
+        chapter = self.call("tasks.templates")["subjects"][0]["chapters"][0]["id"]
+        made = self.call("tasks.add_checklist", template="chapter", chapter=chapter)
+        self.assertEqual((made["total"], made["done_count"], made["subject"]), (6, 0, "physics"))
+        self.call("tasks.set_item", item_id=made["items"][0]["id"])
+        self.assertEqual(self.call("tasks.checklists")[0]["done_count"], 1)
+        with self.assertRaises(ApiError):
+            self.call("tasks.add_checklist", template="chapter", chapter=chapter)
+        mock = self.call("tasks.add_checklist", template="mock")
+        self.assertEqual(mock["due"], date.today().isoformat())
+        self.call("tasks.delete_checklist", checklist_id=made["id"])
+        self.assertEqual(len(self.call("tasks.checklists")), 1)
+
     def test_pause_keeps_time_and_stop_logs_nothing(self):
         self.assertEqual(self.call("focus.start")["remaining_seconds"], 25 * 60)
         self.assertTrue(self.call("focus.pause")["paused"])

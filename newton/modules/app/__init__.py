@@ -1,15 +1,27 @@
 """Application settings, module switches, backup and data deletion."""
 
 import platform
+import shutil
+import sqlite3
+import tempfile
 import time
 import zipfile
 from pathlib import Path
 
+import newton
 from newton import __version__
 from newton.core.registry import ApiError, Module, background
 from newton.core.settings import DEFAULTS
 
 WIPE_PHRASE = "DELETE"
+ROOT = Path(newton.__file__).resolve().parent.parent
+NUMBER_LIMITS = {"ai.monthly_token_limit": 2_000_000_000}  # others stop at 100 000
+MAX_RESTORE_BYTES = 4 * 1024 ** 3
+
+
+def backup_folder() -> Path:
+    documents = Path.home() / "Documents"
+    return documents if documents.is_dir() else Path.home()
 
 
 class AppModule(Module):
@@ -28,6 +40,9 @@ class AppModule(Module):
             "set_module": self.set_module,
             "capture": self.capture,
             "backup": background(self.backup),
+            "backups": self.backups,
+            "restore": background(self.restore),
+            "about": self.about,
             "wipe": background(self.wipe),
             "open_data_folder": self.open_data_folder,
             "restart": self.restart,
@@ -55,7 +70,7 @@ class AppModule(Module):
         elif isinstance(default, int):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ApiError(f"{key} must be a number.")
-            value = max(0, min(int(value), 100_000))
+            value = max(0, min(int(value), NUMBER_LIMITS.get(key, 100_000)))
         elif not isinstance(value, type(default)):
             raise ApiError(f"Wrong type for {key}.")
         self.ctx.settings.set(key, value)
@@ -85,8 +100,7 @@ class AppModule(Module):
 
     def backup(self):
         """One zip with a consistent database copy and every attachment. No API keys."""
-        documents = Path.home() / "Documents"
-        folder = documents if documents.is_dir() else Path.home()
+        folder = backup_folder()
         stamp = time.strftime("%Y%m%d-%H%M%S")
         if (folder / f"newton-backup-{stamp}.zip").exists():
             stamp += f"-{time.time_ns() % 1_000_000:06d}"
@@ -102,6 +116,99 @@ class AppModule(Module):
         finally:
             snapshot.unlink(missing_ok=True)
         return {"path": str(target)}
+
+    def backups(self):
+        """Backups in the folder backup() writes to, newest first."""
+        files = sorted(backup_folder().glob("newton-backup-*.zip"), reverse=True)
+        return [{"path": str(f), "name": f.name, "bytes": f.stat().st_size} for f in files[:20]]
+
+    def restore(self, path: str, confirm: bool = False):
+        """Replace all data with a backup's, after backing up what is there now."""
+        if confirm is not True:
+            raise ApiError("Confirm the restore first.")
+        source = Path(path.strip()).expanduser()
+        if not source.is_file():
+            raise ApiError("That backup file does not exist.")
+        with tempfile.TemporaryDirectory(dir=self.ctx.data_dir) as staging:
+            staging = Path(staging)
+            (staging / "attachments").mkdir()
+            self._unpack(source, staging)
+            self._check_database(staging / "newton.sqlite3")
+            safety = self.backup()["path"]
+            old = {p["id"]: p for p in self.db.query("SELECT * FROM ai_profiles")}
+            plugins = self.ctx.settings.get("plugins.enabled")
+            incoming = sqlite3.connect(staging / "newton.sqlite3")
+            try:
+                incoming.backup(self.db.conn())
+            finally:
+                incoming.close()
+            # A saved key must never follow a backup to a different host.
+            for profile in self.db.query("SELECT * FROM ai_profiles"):
+                before = old.get(profile["id"])
+                if before:
+                    moved = any(before[k] != profile[k] for k in ("kind", "base_url"))
+                else:
+                    moved = bool(profile["base_url"])
+                if moved:
+                    self.ctx.secrets.delete(profile["id"])
+            # Plugins run code: a backup cannot switch them on.
+            self.ctx.settings.set("plugins.enabled", plugins)
+            attachments = self.ctx.data_dir / "attachments"
+            attachments.mkdir(exist_ok=True)
+            for file in attachments.glob("*"):
+                file.unlink(missing_ok=True)
+            for file in (staging / "attachments").iterdir():
+                shutil.move(file, attachments / file.name)
+        return {"restart_required": True, "previous": safety}
+
+    def _unpack(self, source: Path, staging: Path):
+        """Extract only the names backup() writes; nothing can land outside staging."""
+        try:
+            with zipfile.ZipFile(source) as archive:
+                if sum(i.file_size for i in archive.infolist()) > MAX_RESTORE_BYTES:
+                    raise ApiError("That backup is too large to restore.")
+                if "newton.sqlite3" not in archive.namelist():
+                    raise ApiError("That file is not a Newton backup.")
+                for info in archive.infolist():
+                    folder, _, name = info.filename.rpartition("/")
+                    if info.filename == "newton.sqlite3":
+                        target = staging / name
+                    elif folder == "attachments" and name not in ("", ".", ".."):
+                        target = staging / folder / name
+                    else:
+                        continue
+                    with archive.open(info) as reader, open(target, "xb") as writer:
+                        target.chmod(0o600)
+                        shutil.copyfileobj(reader, writer)
+        except (zipfile.BadZipFile, OSError, RuntimeError, ValueError) as exc:
+            raise ApiError(f"Could not read that backup: {exc}") from None
+
+    def _check_database(self, path: Path):
+        conn = sqlite3.connect(path)
+        try:
+            healthy = conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+            if not healthy or not {"schema_migrations", "settings", "ai_profiles"} <= tables:
+                raise ApiError("That backup's database is damaged or not from Newton.")
+            known = dict(self.db.execute(
+                "SELECT module, MAX(version) FROM schema_migrations GROUP BY module").fetchall())
+            for module, version in conn.execute(
+                    "SELECT module, MAX(version) FROM schema_migrations GROUP BY module"):
+                if module in known and version > known[module]:
+                    raise ApiError("That backup was made by a newer Newton. Update first.")
+        except sqlite3.DatabaseError:
+            raise ApiError("That backup's database is damaged.") from None
+        finally:
+            conn.close()
+
+    def about(self):
+        notices = ROOT / "THIRD_PARTY_NOTICES.md"
+        licences = ROOT / "LICENSES"
+        return {
+            "version": __version__,
+            "notices": notices.read_text("utf-8") if notices.is_file() else "",
+            "licenses_dir": str(licences) if licences.is_dir() else "",
+        }
 
     def wipe(self, confirm: str):
         """Delete every record, attachment and saved key. Settings return to defaults."""

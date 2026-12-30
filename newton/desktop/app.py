@@ -5,7 +5,18 @@ import logging.handlers
 import signal
 import sys
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QLockFile, QObject, Qt, QTimer, QUrl
+from PySide6.QtCore import (
+    QBuffer,
+    QByteArray,
+    QIODevice,
+    QLockFile,
+    QObject,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -67,9 +78,13 @@ def setup_logging(verbose: bool):
 class DesktopApp(QObject):
     """Also the "desktop" service that modules call into."""
 
+    # Modules notify from worker threads; the tray may only be touched on the UI thread.
+    _notification = Signal(str, str)
+
     def __init__(self, app: QApplication):
         super().__init__()
         self.app = app
+        self._notification.connect(self._show_notification, Qt.ConnectionType.QueuedConnection)
         self.window = None
         self.companion = None
         self.ctx, self.registry = bootstrap.build(image_processor=process_image, desktop=self)
@@ -179,8 +194,12 @@ class DesktopApp(QObject):
         def done(data):
             if not data:
                 return
+            chat = self.registry.modules.get("chat")
+            if chat is None:
+                self.notify("Newton", "Turn the Chat feature on to ask about your screen.")
+                return
             try:
-                self.registry.modules["chat"].add_attachment(data)
+                chat.add_attachment(data)
             except ApiError as exc:
                 self.notify("Newton", str(exc))
                 return
@@ -230,6 +249,11 @@ class DesktopApp(QObject):
             integration.set_autostart(value)
 
     def notify(self, title: str, body: str):
+        """Safe to call from any thread."""
+        self._notification.emit(title, body)
+
+    @Slot(str, str)
+    def _show_notification(self, title: str, body: str):
         if self.tray:
             self.tray.showMessage(title, body, QIcon(str(integration.icon_path())), 6000)
 

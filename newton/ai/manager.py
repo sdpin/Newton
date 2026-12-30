@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from . import http
 from .anthropic_provider import AnthropicProvider
-from .base import ProviderError
+from .base import Done, ProviderError, Usage
 from .compatible import OllamaProvider, OpenAIProvider, OpenRouterProvider
 from .gemini import GeminiProvider
 
@@ -32,12 +32,22 @@ CREATE TABLE ai_profiles (
 """
 
 
+USAGE_SCHEMA = """
+CREATE TABLE ai_usage (
+    id INTEGER PRIMARY KEY,
+    created_at REAL NOT NULL,
+    model TEXT NOT NULL,
+    tokens INTEGER NOT NULL
+)
+"""
+
+
 class AiManager:
     def __init__(self, db, settings, secrets):
         self.db = db
         self.settings = settings
         self.secrets = secrets
-        db.migrate("ai", [SCHEMA])
+        db.migrate("ai", [SCHEMA, USAGE_SCHEMA])
 
     # -- profiles -----------------------------------------------------------
     def kinds(self) -> list[dict]:
@@ -140,7 +150,49 @@ class AiManager:
         if cls.needs_key and not key and (profile["kind"] != "anthropic" or profile["base_url"]):
             if not (profile["base_url"] and http.is_local(profile["base_url"])):
                 raise ProviderError(f"No API key saved for '{profile['name']}'.")
-        return cls(key, profile["base_url"])
+        return self._metered(cls(key, profile["base_url"]))
+
+    # -- monthly budget -------------------------------------------------------
+    def tokens_this_month(self) -> int:
+        start = time.mktime(time.localtime()[:2] + (1, 0, 0, 0, 0, 0, -1))
+        return self.db.scalar(
+            "SELECT COALESCE(SUM(tokens), 0) FROM ai_usage WHERE created_at >= ?", (start,))
+
+    def check_limit(self) -> None:
+        """Raise when the user's monthly budget (input + output tokens) is used up."""
+        limit = int(self.settings.get("ai.monthly_token_limit") or 0)
+        if limit <= 0:
+            return
+        used = self.tokens_this_month()
+        if used >= limit:
+            raise ProviderError(
+                f"Monthly token limit reached ({used:,} of {limit:,} used). "
+                "Raise or remove ai.monthly_token_limit, or wait until next month."
+            )
+
+    def _metered(self, provider):
+        """Every stream from this manager is checked against the budget and recorded."""
+        stream = provider.stream
+
+        def metered(request, cancel):
+            self.check_limit()
+            usage, model = None, request.model
+            try:
+                for event in stream(request, cancel):
+                    if isinstance(event, Usage):
+                        usage = event
+                    elif isinstance(event, Done) and event.model:
+                        model = event.model
+                    yield event
+            finally:
+                if usage:
+                    tokens = (usage.input_tokens or 0) + (usage.output_tokens or 0)
+                    self.db.execute(
+                        "INSERT INTO ai_usage (created_at, model, tokens) VALUES (?, ?, ?)",
+                        (time.time(), model, tokens))
+
+        provider.stream = metered
+        return provider
 
     def destination(self, role: str = "default") -> dict:
         """Where a message sent now would go. Shown to the user before they send."""
@@ -156,7 +208,7 @@ class AiManager:
 
     def complete(self, role: str, system: str, turns: list, cancel, effort: str = "medium"):
         """Run one request to the end. Returns (text, usage). Used by non-chat features."""
-        from .base import ChatRequest, Delta, Done, Usage
+        from .base import ChatRequest, Delta
 
         profile = self.resolve(role)
         request = ChatRequest(profile["model"], system, turns, effort)

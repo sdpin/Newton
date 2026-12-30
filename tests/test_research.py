@@ -26,8 +26,11 @@ class FakeAi:
         elif system == research.READ_SYSTEM:
             reply = {"claims": [{"source": 1, "claim": "conserved", "quote": QUOTE},
                                 {"source": 1, "claim": "made up", "quote": "This sentence is not on the page at all."}]}
+        elif system == research.FOLLOW_SYSTEM:
+            reply = {"blocks": [{"text": "Because torque is zero.", "cites": [1, 5]}]}
         else:
-            reply = {"blocks": [{"text": "It is conserved.", "cites": [1, 9]}, {"text": "Extra.", "cites": []}]}
+            reply = {"blocks": [{"text": "It is conserved.", "cites": [1, 9]}, {"text": "Extra.", "cites": []}],
+                     "disagreements": [{"text": "Only one source cited.", "cites": [1]}]}
         return "```json\n" + json.dumps(reply) + "\n```", None
 
 
@@ -66,6 +69,23 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(self.module.list_reports(), [])
         with self.assertRaises(ApiError):
             self.module.open_report(state["report_id"])
+
+    def test_follow_up_is_saved_with_checked_citations(self):
+        report_id = run(self.module)["report_id"]
+        answer = self.module.ask(report_id, "Why is that?")
+        self.assertEqual(answer["blocks"][0]["cites"], [1])
+        self.assertIn(QUOTE, self.ai.calls[-1])
+        self.assertEqual(self.module.open_report(report_id)["followups"][0]["question"], "Why is that?")
+        with self.assertRaises(ApiError):
+            self.module.ask(report_id, "")
+        with self.assertRaises(ApiError):
+            self.module.ask(999, "Why is that?")
+
+    def test_disagreement_needs_two_sources(self):
+        evidence = [{"n": 1, "source": 1, "quote": "a"}, {"n": 2, "source": 1, "quote": "b"},
+                    {"n": 3, "source": 2, "quote": "c"}]
+        raw = [{"text": "same page", "cites": [1, 2]}, {"text": "two pages", "cites": [1, 3]}]
+        self.assertEqual([d["text"] for d in research.disagreements(raw, evidence)], ["two pages"])
 
     def test_cancel_saves_nothing(self):
         self.ai.on_call = lambda cancel: cancel.cancel()

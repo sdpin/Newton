@@ -11,11 +11,21 @@ class Image:
 
 
 @dataclass
+class Document:
+    """A whole file (PDF) for providers that read documents natively."""
+
+    mime: str
+    data: bytes
+    name: str = ""
+
+
+@dataclass
 class Turn:
     role: str  # "user" or "assistant"
     text: str
     images: list = field(default_factory=list)
     state: list | None = None  # provider-specific data to replay (assistant turns)
+    documents: list = field(default_factory=list)
 
 
 @dataclass
@@ -102,6 +112,7 @@ class Provider:
     default_base_url = ""
     default_model = ""
     needs_key = True
+    native_pdf = False  # otherwise PDFs are sent as extracted text
 
     def __init__(self, api_key: str = "", base_url: str = ""):
         self.api_key = api_key

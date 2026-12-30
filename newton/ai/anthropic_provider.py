@@ -36,6 +36,7 @@ class AnthropicProvider(Provider):
     default_base_url = "https://api.anthropic.com"
     default_model = "claude-opus-5-6"
     needs_key = True
+    native_pdf = True
 
     def _client(self):
         # With no key the SDK resolves ANTHROPIC_API_KEY or an `ant auth login` profile.
@@ -53,6 +54,18 @@ class AnthropicProvider(Provider):
         messages = []
         for turn in turns:
             content = [
+                {
+                    "type": "document",
+                    "title": doc.name or "attachment.pdf",
+                    "source": {
+                        "type": "base64",
+                        "media_type": doc.mime,
+                        "data": base64.standard_b64encode(doc.data).decode("ascii"),
+                    },
+                }
+                for doc in turn.documents
+            ]
+            content += [
                 {
                     "type": "image",
                     "source": {

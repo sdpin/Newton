@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import builtins
 import json
 import logging
 import re
@@ -10,8 +11,9 @@ import time
 
 from newton.ai import prompts
 from newton.ai.base import (
-    Cancel, ChatRequest, Delta, Done, Image, ProviderError, State, Turn, Usage,
+    Cancel, ChatRequest, Delta, Done, Document, Image, ProviderError, State, Turn, Usage,
 )
+from newton.ai.manager import PROVIDERS
 from newton.core.registry import ApiError, Module
 
 log = logging.getLogger(__name__)
@@ -69,6 +71,10 @@ CREATE TRIGGER messages_au AFTER UPDATE OF content ON messages BEGIN
     INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
 END
 """
+ADD_PAGES = "ALTER TABLE attachments ADD COLUMN pages INTEGER NOT NULL DEFAULT 0"
+PDF = "application/pdf"
+SUBJECTS = ("", "physics", "chemistry", "mathematics")
+MAX_PDF_CHARS = 120_000  # extracted text per document, roughly 30k tokens
 
 MAX_ATTACHMENTS = 6
 MAX_HISTORY_IMAGES = 12  # older screenshots are dropped from requests to bound cost
@@ -83,21 +89,25 @@ def fts_query(text: str) -> str:
 
 
 def bound_images(turns: list) -> list:
-    """Keep the newest images within both budgets; say so where older ones were cut."""
+    """Keep the newest images and PDFs within budget; say so where older ones were cut."""
     count, size, full = MAX_HISTORY_IMAGES, MAX_HISTORY_BYTES, False
     for position, turn in enumerate(reversed(turns)):
-        kept = []
-        for image in reversed(turn.images):
-            # The newest question always keeps its images.
-            full = full or (position > 0 and (count < 1 or len(image.data) > size))
-            if not full:
-                kept.insert(0, image)
-                count -= 1
-                size -= len(image.data)
-        dropped = len(turn.images) - len(kept)
-        if dropped:
-            turn.images = kept
-            turn.text = f"[{dropped} earlier image(s) omitted]\n{turn.text}"
+        omitted = []
+        for attr, label in (("documents", "PDF(s)"), ("images", "image(s)")):
+            items, kept = getattr(turn, attr), []
+            for item in reversed(items):
+                over = len(item.data) > size or (attr == "images" and count < 1)
+                # The newest question always keeps its attachments.
+                full = full or (position > 0 and over)
+                if not full:
+                    kept.insert(0, item)
+                    count -= attr == "images"
+                    size -= len(item.data)
+            if len(kept) < len(items):
+                setattr(turn, attr, kept)
+                omitted.append(f"[{len(items) - len(kept)} earlier {label} omitted]")
+        if omitted:
+            turn.text = "\n".join([*omitted, turn.text])
     return turns
 
 
@@ -107,7 +117,7 @@ class ChatModule(Module):
     description = "Ask doubts with screenshots and keep every explanation."
     optional = False
     order = 10
-    migrations = (SCHEMA,)
+    migrations = (SCHEMA, ADD_PAGES)
 
     def __init__(self, ctx):
         super().__init__(ctx)
@@ -142,6 +152,7 @@ class ChatModule(Module):
             "feedback": self.feedback,
             "search": self.search,
             "destination": self.destination,
+            "outgoing": self.outgoing,
             "modes": prompts.modes,
         }
 
@@ -156,7 +167,7 @@ class ChatModule(Module):
         """Store an image that will go out with the next message."""
         pending = self.db.scalar("SELECT COUNT(*) FROM attachments WHERE message_id IS NULL")
         if pending >= MAX_ATTACHMENTS:
-            raise ApiError(f"You can attach at most {MAX_ATTACHMENTS} images to one message.")
+            raise ApiError(f"You can attach at most {MAX_ATTACHMENTS} files to one message.")
         info = self.store.save(data)
         row_id = self.db.insert(
             "attachments", {**info, "name": name[:120], "created_at": time.time()}
@@ -169,7 +180,7 @@ class ChatModule(Module):
         try:
             data = base64.b64decode(data_b64, validate=True)
         except (binascii.Error, ValueError):
-            raise ApiError("The pasted image could not be decoded.") from None
+            raise ApiError("That file could not be decoded.") from None
         return self.add_attachment(data, name)
 
     def pending_attachments(self):
@@ -190,6 +201,9 @@ class ChatModule(Module):
         return {
             "id": row["id"],
             "name": row["name"],
+            "mime": row["mime"],
+            "bytes": row["bytes"],
+            "pages": row["pages"],
             "width": row["width"],
             "height": row["height"],
             "url": f"newton://app/attachment/{row['file']}",
@@ -266,11 +280,14 @@ class ChatModule(Module):
             raise ApiError("That message no longer exists.")
         return self._message(row)
 
-    def bookmarks(self):
+    def bookmarks(self, subject: str = ""):
         rows = self.db.query(
-            "SELECT m.*, c.title AS conversation_title, c.subject FROM messages m "
-            "JOIN conversations c ON c.id=m.conversation_id WHERE m.bookmarked=1 "
-            "ORDER BY m.created_at DESC"
+            "SELECT m.*, c.title AS conversation_title, c.subject, "
+            "(SELECT q.content FROM messages q WHERE q.conversation_id=m.conversation_id "
+            " AND q.role='user' AND q.id<m.id ORDER BY q.id DESC LIMIT 1) AS question "
+            "FROM messages m JOIN conversations c ON c.id=m.conversation_id "
+            "WHERE m.bookmarked=1 AND (?='' OR c.subject=?) ORDER BY m.created_at DESC",
+            (subject, subject),
         )
         return [self._message(r) for r in rows]
 
@@ -279,6 +296,47 @@ class ChatModule(Module):
             return self.ai.destination("study")
         except ProviderError as exc:
             return {"error": str(exc)}
+
+    def outgoing(self, conversation_id: int | None = None,
+                 attachment_ids: builtins.list | None = None, message_id: int | None = None):
+        """What a send (or answering `message_id` again) would upload, and to where.
+
+        `confirm` is set when the user asked to approve files leaving this computer.
+        """
+        ids = [int(i) for i in attachment_ids or []]
+        before = None
+        if message_id is not None:
+            message = self.message(message_id)
+            conversation_id, before = message["conversation_id"], message_id
+        rows = self.db.query(
+            "SELECT a.* FROM attachments a JOIN messages m ON m.id=a.message_id "
+            "WHERE m.conversation_id=? AND (? IS NULL OR m.id<=?) ORDER BY a.id",
+            (conversation_id, before, before),
+        )
+        if ids:
+            marks = ",".join("?" * len(ids))
+            rows += self.db.query(
+                f"SELECT * FROM attachments WHERE message_id IS NULL AND id IN ({marks})", ids)
+        result = {"confirm": False, "attachments": [self._attachment(r) for r in rows]}
+        if rows and self.ctx.settings.get("privacy.confirm_external"):
+            try:
+                where = self.ai.destination("study")
+            except ProviderError as exc:
+                raise ApiError(str(exc)) from None
+            result.update(host=where["host"], model=where["model"], confirm=not where["local"])
+        return result
+
+    def _require_consent(self, confirmed: bool, **what):
+        if not confirmed and self.outgoing(**what)["confirm"]:
+            raise ApiError("Confirm sending your files to the AI provider first.")
+
+    def _check_limit(self):
+        check = getattr(self.ai, "check_limit", None)
+        if check:
+            try:
+                check()
+            except ProviderError as exc:
+                raise ApiError(str(exc)) from None
 
     # -- editing -------------------------------------------------------------
     def rename(self, conversation_id: int, title: str):
@@ -293,7 +351,9 @@ class ChatModule(Module):
         return True
 
     def set_subject(self, conversation_id: int, subject: str):
-        self.db.update("conversations", conversation_id, {"subject": subject[:40]})
+        if subject not in SUBJECTS:
+            raise ApiError("Unknown subject.")
+        self.db.update("conversations", conversation_id, {"subject": subject})
         return True
 
     def delete(self, conversation_id: int):
@@ -330,17 +390,18 @@ class ChatModule(Module):
 
     # -- sending -----------------------------------------------------------------
     def send(self, text: str = "", conversation_id: int | None = None,
-             attachment_ids: list | None = None, mode: str = "teacher"):
+             attachment_ids: builtins.list | None = None, mode: str = "teacher",
+             confirmed: bool = False):
         text = text.strip()
         attachment_ids = [int(i) for i in attachment_ids or []]
         if not text and not attachment_ids:
-            raise ApiError("Type a question or attach a screenshot first.")
+            raise ApiError("Type a question or attach a file first.")
         mode = prompts.normalise_mode(mode)
         profile = self._profile()
-        if attachment_ids and profile["vision"] is False:
-            raise ApiError(
-                f"'{profile['model']}' cannot read images. Pick a vision model in Settings."
-            )
+        self._check_new_attachments(attachment_ids, profile)
+        self._check_limit()
+        self._require_consent(confirmed, conversation_id=conversation_id,
+                              attachment_ids=attachment_ids)
         with self._lock:
             if conversation_id is not None and conversation_id in self._active:
                 raise ApiError("Wait for the current answer to finish, or stop it.")
@@ -349,7 +410,8 @@ class ChatModule(Module):
                 if conversation_id is None:
                     conversation_id = self.db.insert(
                         "conversations",
-                        {"title": self._title(text), "created_at": now, "updated_at": now},
+                        {"title": self._title(text or self._first_name(attachment_ids)),
+                         "created_at": now, "updated_at": now},
                     )
                 elif not self.db.one("SELECT 1 FROM conversations WHERE id=?", (conversation_id,)):
                     raise ApiError("That conversation no longer exists.")
@@ -365,14 +427,38 @@ class ChatModule(Module):
                         (user_id, attachment_id),
                     ).rowcount
                 if not text and not linked:
-                    raise ApiError("That screenshot is no longer available. Attach it again.")
+                    raise ApiError("That attachment is no longer available. Attach it again.")
             return self._start(conversation_id, user_id, mode, profile)
 
-    def regenerate(self, message_id: int, mode: str | None = None):
+    def _check_new_attachments(self, ids: builtins.list, profile: dict):
+        rows = [r for r in (self.db.one("SELECT * FROM attachments WHERE id=?", (i,))
+                            for i in ids) if r]
+        if any(r["mime"] != PDF for r in rows) and profile["vision"] is False:
+            raise ApiError(
+                f"'{profile['model']}' cannot read images. Pick a vision model in Settings."
+            )
+        if sum(r["bytes"] for r in rows) > MAX_HISTORY_BYTES:
+            raise ApiError("These files are too large to send together. Send fewer at once.")
+        provider = PROVIDERS.get(profile["kind"])
+        if provider and not provider.native_pdf:
+            for row in rows:
+                if row["mime"] == PDF and not self.store.pdf_text(row["file"]):
+                    raise ApiError(
+                        f"'{row['name']}' has no selectable text (scanned pages). "
+                        "Use Gemini or Claude, or attach screenshots of the pages."
+                    )
+
+    def _first_name(self, ids: builtins.list) -> str:
+        row = self.db.one("SELECT name, mime FROM attachments WHERE id=?", (ids[0],)) if ids else None
+        return row["name"] if row and row["mime"] == PDF else ""
+
+    def regenerate(self, message_id: int, mode: str | None = None, confirmed: bool = False):
         """Answer the question behind `message_id` again, optionally in another mode."""
         message = self.message(message_id)
         conversation_id = message["conversation_id"]
         profile = self._profile()
+        self._check_limit()  # before anything is deleted
+        self._require_consent(confirmed, message_id=message_id)
         with self._lock:
             if conversation_id in self._active:
                 raise ApiError("Wait for the current answer to finish, or stop it.")
@@ -443,7 +529,7 @@ class ChatModule(Module):
         thread.start()
         return result
 
-    def build_turns(self, conversation_id: int, before_id: int, kind: str = "") -> list:
+    def build_turns(self, conversation_id: int, before_id: int, kind: str = "") -> builtins.list:
         """History for the request: finished messages only, roles merged, images bounded."""
         rows = self.db.query(
             "SELECT * FROM messages WHERE conversation_id=? AND id<? ORDER BY id",
@@ -455,26 +541,45 @@ class ChatModule(Module):
             if row["role"] == "assistant":
                 if row["status"] not in ("done", "cancelled") or not row["content"]:
                     continue
-                text, images = row["content"], []
+                text, images, documents = row["content"], [], []
                 if row["provider"] == kind and row["provider_state"]:
                     state = json.loads(row["provider_state"])
             else:
                 attachments = self.db.query(
                     "SELECT * FROM attachments WHERE message_id=? ORDER BY id", (row["id"],)
                 )
-                images = []
+                images, documents, extracted = [], [], []
+                provider = PROVIDERS.get(kind)
+                native = bool(provider and provider.native_pdf)
                 for a in attachments:
                     try:
-                        images.append(Image(a["mime"], self.store.read(a["file"])))
-                    except OSError:
-                        log.warning("attachment file missing: %s", a["file"])
+                        if a["mime"] != PDF:
+                            images.append(Image(a["mime"], self.store.read(a["file"])))
+                        elif native:
+                            documents.append(Document(PDF, self.store.read(a["file"]), a["name"]))
+                        else:
+                            extracted.append(self._pdf_material(a))
+                    except (OSError, ApiError):
+                        log.warning("attachment file unreadable: %s", a["file"])
                 text = prompts.user_turn(row["content"], bool(images))
+                if not text and (documents or extracted):
+                    text = "Help me with the questions in this PDF."
+                text = "\n\n".join([*extracted, text])
             if turns and turns[-1].role == row["role"]:
                 turns[-1].text += "\n\n" + text
                 turns[-1].images += images
+                turns[-1].documents += documents
             else:
-                turns.append(Turn(row["role"], text, images, state))
+                turns.append(Turn(row["role"], text, images, state, documents))
         return bound_images(turns)
+
+    def _pdf_material(self, attachment: dict) -> str:
+        text = self.store.pdf_text(attachment["file"])
+        if not text:
+            text = "(This PDF has no selectable text; its pages could not be read.)"
+        elif len(text) > MAX_PDF_CHARS:
+            text = text[:MAX_PDF_CHARS] + "\n[rest of the PDF cut off: too long]"
+        return prompts.material(f"PDF file: {attachment['name']}\n\n{text}")
 
     def _weak_chapters(self) -> str:
         """Filled in by the study module when it is enabled."""

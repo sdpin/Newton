@@ -65,6 +65,44 @@
       G.button("Stop", { icon: "circle-stop", onclick: act("focus.stop") })];
   }
 
+  /* Full-window timer. Returns a function that leaves it. */
+  function focusMode(onLeave) {
+    const before = document.activeElement;
+    const buttons = h("div.row.focus-controls");
+    const label = h("div.focus-full-label.truncate");
+    let seen = "";
+    const dial = ring("big", (state) => {
+      label.textContent = state.label || "";
+      const key = [state.running, state.paused, state.phase].join();
+      if (key === seen) return;
+      seen = key;
+      buttons.replaceChildren(...controls(state).filter(Boolean),
+        G.button("Exit", { kind: "ghost", keys: "Esc", onclick: leave }));
+    });
+    const overlay = h("div.focus-full", { role: "dialog", "aria-label": "Focus mode", tabindex: -1 },
+      label, dial.el, buttons);
+    const shell = document.getElementById("shell");
+    const onKey = (e) => {
+      if (e.key === "Escape" && !document.querySelector(".overlay")) { e.preventDefault(); leave(); }
+    };
+    function leave() {
+      if (!overlay.isConnected) return;
+      document.removeEventListener("keydown", onKey);
+      document.body.classList.remove("focus-mode");
+      shell.inert = false;
+      dial.stop();
+      overlay.remove();
+      if (before && before.isConnected) before.focus();
+      if (onLeave) onLeave();
+    }
+    document.addEventListener("keydown", onKey);
+    document.body.classList.add("focus-mode");
+    shell.inert = true;
+    document.body.append(overlay);
+    overlay.focus();
+    return leave;
+  }
+
   G.view({
     id: "focus", title: "Focus", icon: "timer", order: 40, module: "focus",
     mount(root) {
@@ -106,14 +144,16 @@
           h("span.muted.small", G.fmt.ago(r.started_at)))))
           : h("p.muted", "Finished focus sessions are logged here."));
       }
-      root.append(h("div.page", G.pageHeader("Focus"),
+      let leaveFull = null;
+      const full = G.button("Focus mode", { icon: "target", onclick: () => { leaveFull = focusMode(); } });
+      root.append(h("div.page", G.pageHeader("Focus", full),
         h("div.card.focus-card", h("div.row.wrap", phaseButtons), dial.el, buttons,
           h("div.row.wrap.focus-inputs", label, subject, custom)),
         h("div.card", stats),
         h("div.section", h("h3", "Recent sessions"), log)));
       const off = G.on("focus.finished", load);
       load();
-      return () => { off(); dial.stop(); };
+      return () => { off(); dial.stop(); if (leaveFull) leaveFull(); };
     },
   });
 

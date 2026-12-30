@@ -1,0 +1,13 @@
+
+/* Attached PDFs, the saved-answers list and the upload confirmation. */
+.pdf-chip { display: flex; align-items: center; gap: var(--space-2); max-width: 18rem; min-height: 3rem;
+  padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text);
+  font-size: var(--text-sm); white-space: nowrap; }
+.pdf-chip .truncate { min-width: 0; }
+.pdf-chip .muted { flex: none; }
+.saved { display: flex; flex-direction: column; gap: var(--space-3); flex: none; }
+.saved-question { white-space: pre-wrap; max-height: 3.2em; overflow: hidden; }
+.consent-files { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.consent-files img { height: 5rem; max-width: 10rem; object-fit: contain; background: #fff;
+  border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); }

@@ -113,6 +113,9 @@ class Companion(QObject):
             return
         elif topic != "settings.changed":
             return
+        elif str(payload.get("key", "")).startswith("focus."):
+            self._refresh_timer()
+            return
         self.changed.emit()
 
     def _sleep(self):
@@ -178,6 +181,8 @@ class Companion(QObject):
     marginRight = Property(int, lambda self: int(self._setting("mascot.margin_right")), notify=changed)
     marginBottom = Property(int, lambda self: int(self._setting("mascot.margin_bottom")), notify=changed)
     mascotVisible = Property(bool, lambda self: bool(self._setting("mascot.visible")), notify=changed)
+    hideInFullscreen = Property(
+        bool, lambda self: bool(self._setting("mascot.hide_in_fullscreen")), notify=changed)
     reducedMotion = Property(bool, lambda self: self.desktop.appearance()["reduced_motion"], notify=changed)
     panelOpen = Property(bool, lambda self: self._panel_open, notify=changed)
     capturing = Property(bool, lambda self: self._capturing, notify=changed)
@@ -188,12 +193,19 @@ class Companion(QObject):
     timerRunning = Property(
         bool, lambda self: bool(self._timer_state.get("running") and not self._timer_state.get("paused")),
         notify=changed)
-    timerLabel = Property(str, lambda self: str(self._timer_state.get("label") or ""), notify=changed)
+    def _timer_label(self):
+        state = self._timer_state
+        phase = {"short": "Short break", "long": "Long break"}.get(state.get("phase"))
+        if phase:
+            return phase
+        return str(state.get("label") or "") if state.get("running") else ""
+
+    timerLabel = Property(str, _timer_label, notify=changed)
 
     def _timer_text(self):
         state = self._timer_state
         seconds = state.get("remaining_seconds")
-        if seconds is None or not state.get("running"):
+        if seconds is None:  # idle state already carries the next phase's length
             seconds = int(self._setting("focus.work_minutes")) * 60
         return f"{int(seconds) // 60:02d}:{int(seconds) % 60:02d}"
 

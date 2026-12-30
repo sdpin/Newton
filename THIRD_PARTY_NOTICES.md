@@ -1,7 +1,7 @@
 # Third-party notices
 
 These parts stay under their own licences. Nothing in the Newton licence limits your rights
-under them. Full licence texts must be added in `LICENSES/` before distribution.
+under them. Full licence texts are in `LICENSES/`.
 
 ## Used from your operating system (not shipped)
 - Qt 6 and Qt for Python (PySide6, Shiboken6), (C) The Qt Company Ltd and contributors.

@@ -2,7 +2,8 @@
   "use strict";
   const G = window.Newton;
   const h = G.h;
-  const FILTERS = [["today", "Today"], ["upcoming", "Upcoming"], ["done", "Done"]];
+  const FILTERS = [["today", "Today"], ["upcoming", "Upcoming"], ["done", "Done"],
+    ["lists", "Checklists"]];
   const PRIORITY = [["0", "Low"], ["1", "Normal"], ["2", "High"]];
   const REPEAT = [["", "No repeat"], ["daily", "Daily"], ["weekly", "Weekly"]];
   const subjectOptions = () => [["", "No subject"], ...Object.entries(G.subjects)];
@@ -53,6 +54,41 @@
 
   let current = "today";
 
+  async function listForm() {
+    const data = await G.try("tasks.templates");
+    if (!data) return null;
+    const template = G.select(data.templates.map((t) => [t.id, t.name]), "chapter", () => {
+      chapter.classList.toggle("hidden", template.value !== "chapter");
+    });
+    const chapter = h("select.input", { "aria-label": "Chapter" }, data.subjects.map((s) =>
+      h("optgroup", { label: s.name }, s.chapters.map((c) => h("option", { value: c.id }, c.name)))));
+    const due = h("input.input", { type: "date", "aria-label": "Target date" });
+    return h("form.card.task-add", { onsubmit: async (e) => {
+      e.preventDefault();
+      await G.try("tasks.add_checklist", { template: template.value, chapter: chapter.value, due: due.value });
+    } }, h("div.row.wrap", template, chapter, due,
+      h("button.btn.primary", { type: "submit" }, G.icon("plus"), h("span", "Add checklist"))));
+  }
+
+  function checklist(list) {
+    const percent = list.total ? (100 * list.done_count) / list.total : 0;
+    return h("div.card.check-card",
+      h("div.row", G.subjectMark(list.subject), h("h3.truncate.check-title", { title: list.title }, list.title),
+        list.due && h("span.chip", G.fmt.day(list.due)),
+        h("span.chip.num", { class: list.done_count === list.total ? "ok" : "" }, `${list.done_count}/${list.total}`),
+        G.button("", { icon: "x", kind: "ghost sm icon-only", title: "Delete checklist", onclick: async () => {
+          if (await G.confirm("Delete checklist?", list.title, { label: "Delete", danger: true }))
+            G.try("tasks.delete_checklist", { checklist_id: list.id });
+        } })),
+      h("div.bar", { role: "progressbar", "aria-label": list.title + " progress",
+        "aria-valuenow": String(Math.round(percent)) },
+        h("i", { dataset: { subject: list.subject }, style: { width: percent + "%" } })),
+      h("div.check-items", list.items.map((item) => h("label", { class: item.done ? "done" : "" },
+        h("input", { type: "checkbox", checked: item.done,
+          onchange: (e) => G.try("tasks.set_item", { item_id: item.id, done: e.target.checked }) }),
+        h("span", item.title)))));
+  }
+
   G.view({
     id: "tasks", title: "Tasks", icon: "list-checks", order: 30, module: "tasks",
     mount(root) {
@@ -64,6 +100,16 @@
       async function load() {
         const mine = ++request;
         tabs.forEach((t, i) => t.setAttribute("aria-selected", String(FILTERS[i][0] === current)));
+        const lists = current === "lists";
+        form.classList.toggle("hidden", lists);
+        adder.classList.toggle("hidden", !lists);
+        if (lists) {
+          const all = await G.try("tasks.checklists");
+          if (mine !== request || !all) return;
+          body.replaceChildren(all.length ? h("div.stack", all.map(checklist))
+            : G.empty("No checklists yet", "Pick a chapter or a mock test day above to track preparation."));
+          return;
+        }
         const tasks = await G.try("tasks.list", { filter: current });
         if (mine !== request || !tasks) return;
         body.replaceChildren(tasks.length ? h("ul.list", tasks.map((t) => row(t)))
@@ -77,7 +123,9 @@
       } },
         h("div.row", f.title, h("button.btn.primary", { type: "submit" }, G.icon("plus"), h("span", "Add task"))),
         h("div.row.wrap", f.subject, f.priority, f.due, f.recurrence));
-      root.append(h("div.page", G.pageHeader("Tasks"), form, h("div.tabs", { role: "tablist" }, tabs), body));
+      const adder = h("div");
+      root.append(h("div.page", G.pageHeader("Tasks"), h("div.tabs", { role: "tablist" }, tabs), form, adder, body));
+      listForm().then((el) => el && adder.append(el));
       const off = G.on("tasks.changed", load);
       load();
       f.title.focus();

@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 
+from newton.ai.prompts import chapter_index
 from newton.bootstrap import build
 from newton.core.registry import ApiError
 from newton.modules.study import StudyModule
@@ -49,6 +50,29 @@ class StudyTest(unittest.TestCase):
         self.assertEqual(self.call("study.tests")["trend"], 30)
         with self.assertRaises(ApiError):
             self.call("study.log", {"minutes": "nan"})
+
+    def test_weekly_report(self):
+        empty = self.call("study.report")
+        self.assertEqual((empty["minutes"], empty["strongest"], empty["struggled"]), (0, [], []))
+        self.call("study.log", {"minutes": 90, "subject": "physics"})
+        self.call("study.set_chapter", {"chapter": "phy-units", "status": "done"})
+        for chapter, value, conversation in (("phy-kinematics", "confused", 1),
+                                             ("che-mole-concept", "got_it", 2)):
+            tags = {"chapter": chapter if chapter in chapter_index() else "phy-units"}
+            for _ in range(3):
+                self.ctx.emit("chat.feedback", {"conversation_id": conversation, "value": value,
+                                                "message_id": 1, "tags": tags})
+        report = self.call("study.report")
+        self.assertEqual((report["minutes"], report["days_studied"]), (90, 1))
+        self.assertEqual(report["goal_minutes"], 240 * 7)
+        self.assertEqual([r["chapter"] for r in report["weakest"]], ["phy-kinematics"])
+        self.assertEqual(report["struggled"][0]["times"], 3)
+        self.assertEqual(report["priorities"][0]["text"], "Rework Kinematics")
+        later = self.module.now() + 20 * 86400
+        self.module.now = lambda: later
+        stale = [r["chapter"] for r in self.call("study.report")["not_revised"]]
+        self.assertIn("phy-units", stale)
+        self.assertIn("phy-kinematics", stale)
 
 
 if __name__ == "__main__":

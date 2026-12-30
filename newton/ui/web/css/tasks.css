@@ -25,3 +25,18 @@
 .ring-caption { color: var(--color-text-3); max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ring.small .ring-caption { font-size: var(--text-xs); }
 html[data-motion="reduced"] .ring-arc { transition: none; }
+
+.check-card { display: flex; flex-direction: column; gap: var(--space-2); }
+.check-title { flex: 1; min-width: 0; }
+.check-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--space-1) var(--space-3); }
+.check-items label { display: flex; align-items: center; gap: var(--space-2); min-height: var(--hit-min); cursor: pointer; }
+.check-items label.done span { text-decoration: line-through; color: var(--color-text-3); }
+
+/* Full-window focus mode: covers the sidebar. */
+.focus-full { position: fixed; inset: 0; z-index: var(--z-pop); background: var(--color-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-5); padding: var(--space-4); }
+.focus-full .ring.big { width: min(34rem, 80vw, 66vh); }
+.focus-full .ring.big .ring-time { font-size: clamp(var(--text-3xl), 16vh, 8rem); }
+.focus-full .ring circle { stroke-width: 5; }
+.focus-full-label { color: var(--color-text-2); font-size: var(--text-xl); max-width: 80%; }
+body.focus-mode #sidebar { visibility: hidden; }
+.focus-full .ring-caption { margin-top: var(--space-4); }

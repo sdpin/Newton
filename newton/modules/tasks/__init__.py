@@ -3,11 +3,19 @@
 import time
 from datetime import date, timedelta
 
+from newton.ai.prompts import chapter_index, syllabus
 from newton.core.registry import ApiError, Module
 
 SUBJECTS = ("", "physics", "chemistry", "mathematics")
 RECURRENCE = {"": 0, "daily": 1, "weekly": 7}
 ORDER = "ORDER BY due IS NULL, due, priority DESC, id"
+TEMPLATES = {
+    "chapter": ("Chapter preparation", ("Theory", "NCERT", "Solved examples", "Past papers",
+                                        "Formula sheet", "Revision")),
+    "mock": ("Mock test day", ("Skim formula sheets", "Sit the mock under exam conditions",
+                               "Check answers and note the score", "Analyse every mistake",
+                               "Add weak chapters to revision")),
+}
 
 
 class TasksModule(Module):
@@ -28,13 +36,93 @@ class TasksModule(Module):
             completed_at REAL,
             next_id INTEGER
         )""",
+        """CREATE TABLE task_checklists (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            template TEXT NOT NULL,
+            title TEXT NOT NULL,
+            subject TEXT NOT NULL DEFAULT '',
+            chapter TEXT NOT NULL DEFAULT '',
+            due TEXT,
+            created_at REAL NOT NULL
+        );
+        CREATE TABLE task_checklist_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            checklist_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            done INTEGER NOT NULL DEFAULT 0
+        )""",
     )
 
     def api(self):
         return {
             "list": self.list, "today": self.today, "add": self.add, "update": self.update,
             "set_done": self.set_done, "delete": self.delete,
+            "templates": self.templates, "checklists": self.checklists,
+            "add_checklist": self.add_checklist, "set_item": self.set_item,
+            "delete_checklist": self.delete_checklist,
         }
+
+    # -- checklists ----------------------------------------------------------
+    def templates(self):
+        return {
+            "templates": [{"id": k, "name": name, "items": list(items)}
+                          for k, (name, items) in TEMPLATES.items()],
+            "subjects": [{"id": s["id"], "name": s["name"], "chapters": [
+                             {"id": c["id"], "name": c["name"]} for c in s["chapters"]]}
+                         for s in syllabus()["subjects"]],
+        }
+
+    def checklists(self):
+        items = {}
+        for row in self.db.query("SELECT * FROM task_checklist_items ORDER BY id"):
+            items.setdefault(row["checklist_id"], []).append(
+                {"id": row["id"], "title": row["title"], "done": bool(row["done"])})
+        out = []
+        for row in self.db.query("SELECT * FROM task_checklists ORDER BY due IS NULL, due, id"):
+            own = items.get(row["id"], [])
+            out.append({**row, "items": own, "total": len(own),
+                        "done_count": sum(i["done"] for i in own)})
+        return sorted(out, key=lambda c: c["done_count"] == c["total"])  # finished ones last
+
+    def add_checklist(self, template, chapter="", due=None):
+        if template not in TEMPLATES:
+            raise ApiError("Unknown checklist template.")
+        due = self._clean({"due": due})["due"]
+        name, steps = TEMPLATES[template]
+        subject = ""
+        if template == "chapter":
+            info = chapter_index().get(chapter)
+            if info is None:
+                raise ApiError("Pick a chapter.")
+            if self.db.one("SELECT id FROM task_checklists WHERE chapter = ?", (chapter,)):
+                raise ApiError("That chapter already has a checklist.")
+            title, subject = info["name"], info["subject"]
+        else:
+            chapter, due = "", due or date.today().isoformat()
+            title = name
+        with self.db.transaction():
+            checklist_id = self.db.insert("task_checklists", {
+                "template": template, "title": title, "subject": subject,
+                "chapter": chapter, "due": due, "created_at": time.time()})
+            for step in steps:
+                self.db.insert("task_checklist_items",
+                               {"checklist_id": checklist_id, "title": step})
+        self._changed(None)
+        return next(c for c in self.checklists() if c["id"] == checklist_id)
+
+    def set_item(self, item_id, done=True):
+        if self.db.one("SELECT id FROM task_checklist_items WHERE id = ?", (item_id,)) is None:
+            raise ApiError("That checklist no longer exists.")
+        self.db.update("task_checklist_items", item_id, {"done": int(bool(done))})
+        self._changed(None)
+        return True
+
+    def delete_checklist(self, checklist_id):
+        with self.db.transaction():
+            self.db.execute("DELETE FROM task_checklist_items WHERE checklist_id = ?", (checklist_id,))
+            self.db.delete("task_checklists", checklist_id)
+        self._changed(None)
+        return True
 
     def _clean(self, values):
         if "title" in values:

@@ -63,6 +63,7 @@ class GeminiProvider(Provider):
     label = "Google Gemini"
     default_base_url = "https://generativelanguage.googleapis.com/v1beta"
     default_model = "gemini-helium"
+    native_pdf = True
     retry_delay = 4.0
 
     def _headers(self):
@@ -80,6 +81,11 @@ class GeminiProvider(Provider):
                                   "content": [{"type": "text", "text": turn.text}]})
                 continue
             content = [
+                {"type": "document", "mime_type": doc.mime,
+                 "data": base64.standard_b64encode(doc.data).decode("ascii")}
+                for doc in turn.documents
+            ]
+            content += [
                 {"type": "image", "mime_type": image.mime, "resolution": "high",
                  "data": base64.standard_b64encode(image.data).decode("ascii")}
                 for image in turn.images

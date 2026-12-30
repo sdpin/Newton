@@ -14,6 +14,8 @@ OUTCOMES = {"wrong": 1.0, "helped": 0.7, "shaky": 0.3, "solid": 0.0}
 STATUSES = ("todo", "learning", "done", "revised")
 SUBJECTS = ("physics", "chemistry", "mathematics")
 WEAK_AFTER, WEAK_SCORE = 3, 0.3
+STALE_DAYS = 14      # a finished chapter untouched this long is "not revised"
+STRUGGLE_DAYS = 28   # window for "came back to it again and again"
 
 SCHEMA = """
 CREATE TABLE study_log (id INTEGER PRIMARY KEY, started_at REAL NOT NULL, minutes REAL NOT NULL,
@@ -25,6 +27,12 @@ CREATE TABLE study_reviews (id INTEGER PRIMARY KEY, chapter TEXT NOT NULL,
 CREATE TABLE study_weak (chapter TEXT PRIMARY KEY, score REAL NOT NULL, attempts INTEGER NOT NULL);
 CREATE TABLE study_tests (id INTEGER PRIMARY KEY, day TEXT NOT NULL, name TEXT NOT NULL,
     score REAL NOT NULL, max_score REAL NOT NULL)
+"""
+
+# study_weak keeps a running score only; the weekly report needs to know when.
+ATTEMPTS = """
+CREATE TABLE study_attempts (id INTEGER PRIMARY KEY, chapter TEXT NOT NULL,
+    outcome TEXT NOT NULL, day TEXT NOT NULL)
 """
 
 
@@ -40,6 +48,11 @@ def schedule(step, outcome, today, exam_date=None):
     if exam_date and (exam_date - today).days > 0:
         gap = min(gap, max(1, (exam_date - today).days // 5))
     return step, today + timedelta(days=gap), gap
+
+
+def _hours(minutes):
+    hours, mins = divmod(int(minutes), 60)
+    return f"{hours}h {mins:02d}m" if hours else f"{mins}m"
 
 
 def _number(value, low, high, message):
@@ -64,7 +77,7 @@ class StudyModule(Module):
     title = "Progress"
     description = "Study time, syllabus, revision queue and mock test scores."
     order = 50
-    migrations = (SCHEMA,)
+    migrations = (SCHEMA, ATTEMPTS)
 
     def __init__(self, ctx):
         super().__init__(ctx)
@@ -76,7 +89,7 @@ class StudyModule(Module):
         return {name: getattr(self, name) for name in (
             "stats", "log", "logs", "delete_log", "set_goal", "chapters", "set_chapter",
             "queue", "add_review", "review", "delete_review", "weak", "tests", "add_test",
-            "delete_test")}
+            "delete_test", "report")}
 
     def today(self):
         return date.fromtimestamp(self.now())
@@ -218,6 +231,8 @@ class StudyModule(Module):
         x = 0.2 * OUTCOMES[outcome]
         self.db.execute("INSERT INTO study_weak VALUES (?, ?, 1) ON CONFLICT(chapter) DO UPDATE "
                         "SET score = 0.8 * score + ?, attempts = attempts + 1", (chapter, x, x))
+        self.db.insert("study_attempts", {"chapter": chapter, "outcome": outcome,
+                                          "day": self.today().isoformat()})
 
     def add_review(self, chapter, label=""):
         if chapter not in chapter_index():
@@ -260,6 +275,87 @@ class StudyModule(Module):
 
     def weak_names(self):
         return [r["name"] for r in self.weak()]
+
+    # -- weekly report ---------------------------------------------------
+    def report(self):
+        """The last 7 days, worked out from local records only. No AI, no network."""
+        today, index = self.today(), chapter_index()
+        week = self.stats()["week"]
+        minutes = sum(d["minutes"] for d in week)
+        goal = self.ctx.settings.get("study.daily_goal_minutes") * 7
+        by_subject = dict.fromkeys(SUBJECTS, 0)
+        for row in self._sessions():
+            age = (today - date.fromtimestamp(row["started_at"])).days
+            if 0 <= age < 7 and row["subject"] in by_subject:
+                by_subject[row["subject"]] += row["minutes"] or 0
+
+        def named(chapter, **extra):
+            return {"chapter": chapter, "name": index[chapter]["name"],
+                    "subject": index[chapter]["subject"], **extra}
+
+        # Strength is only claimed for subjects with enough attempts to judge.
+        totals = {}
+        for row in self.db.query("SELECT * FROM study_weak"):
+            if row["chapter"] in index:
+                total = totals.setdefault(index[row["chapter"]]["subject"], [0.0, 0])
+                total[0] += row["score"] * row["attempts"]
+                total[1] += row["attempts"]
+        strongest = sorted(
+            ({"subject": subject, "attempts": n, "percent": round(100 * (1 - score / n))}
+             for subject, (score, n) in totals.items() if n >= WEAK_AFTER and 1 - score / n >= 0.5),
+            key=lambda r: (-r["percent"], -r["attempts"]))
+
+        weakest = [named(r["chapter"], score=round(r["score"], 2)) for r in self.weak(5)]
+
+        since = (today - timedelta(days=STRUGGLE_DAYS - 1)).isoformat()
+        struggled = [named(r["chapter"], times=r["times"]) for r in self.db.query(
+            "SELECT chapter, COUNT(*) AS times FROM study_attempts "
+            "WHERE outcome IN ('wrong', 'helped') AND day >= ? "
+            "GROUP BY chapter HAVING COUNT(*) >= 2 ORDER BY times DESC, chapter", (since,))
+            if r["chapter"] in index][:5]
+
+        stale = {}
+        for row in self.db.query("SELECT chapter, MIN(due) AS due FROM study_reviews "
+                                 "WHERE due < ? GROUP BY chapter ORDER BY due", (today.isoformat(),)):
+            days = (today - date.fromisoformat(row["due"])).days
+            stale[row["chapter"]] = f"revision {days} day{'s' if days > 1 else ''} overdue"
+        recent = {r["chapter"] for r in self.db.query(
+            "SELECT DISTINCT chapter FROM study_attempts WHERE day > ?",
+            ((today - timedelta(days=STALE_DAYS)).isoformat(),))}
+        for row in self.db.query("SELECT chapter FROM study_chapters WHERE status = 'done'"):
+            if row["chapter"] not in recent:
+                stale.setdefault(row["chapter"], "marked done, not revised in two weeks")
+        not_revised = [named(c, reason=why) for c, why in stale.items() if c in index]
+
+        priorities, seen = [], set()
+
+        def suggest(item, text, reason):
+            if item not in seen and len(priorities) < 5:
+                seen.add(item)
+                priorities.append({"text": text, "reason": reason})
+
+        for r in struggled[:2]:
+            suggest(r["chapter"], f"Rework {r['name']}",
+                    f"needed help {r['times']} times in {STRUGGLE_DAYS} days")
+        for r in weakest[:2]:
+            suggest(r["chapter"], f"Practise {r['name']}", "one of your weakest chapters")
+        for r in not_revised[:2]:
+            suggest(r["chapter"], f"Revise {r['name']}", r["reason"])
+        if minutes:
+            low = min(SUBJECTS, key=by_subject.get)
+            if by_subject[low] < 0.2 * minutes:
+                suggest(low, f"Give {low.title()} more time",
+                        f"only {_hours(by_subject[low])} of {_hours(minutes)} this week")
+        if minutes < goal:
+            suggest("hours", f"Plan about {_hours(goal / 7)} a day",
+                    f"this week was {_hours(goal - minutes)} short of the goal")
+
+        return {"from": week[0]["day"], "to": week[-1]["day"],
+                "minutes": minutes, "goal_minutes": goal,
+                "days_studied": sum(1 for d in week if d["minutes"]),
+                "strongest": strongest, "weakest": weakest, "struggled": struggled,
+                "not_revised": not_revised[:8], "not_revised_total": len(not_revised),
+                "priorities": priorities}
 
     # -- mock tests ------------------------------------------------------
     def tests(self):

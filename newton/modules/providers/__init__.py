@@ -1,11 +1,14 @@
 """Settings screen for AI providers: profiles, keys, roles, connection tests, usage."""
 
+import re
 import struct
 import time
 import zlib
 
-from newton.ai.base import Cancel, Image, ProviderError, Turn
+from newton.ai import http
+from newton.ai.base import Cancel, ChatRequest, Delta, Done, Image, ProviderError, Turn
 from newton.ai.gemini import FALLBACKS, GeminiProvider
+from newton.ai.manager import PROVIDERS
 from newton.core.registry import ApiError, Module, background
 
 # Preference order for one-step Gemini setup, matched against what the key can see.
@@ -38,6 +41,50 @@ def pick_model(available: list, preferred: tuple) -> str:
     return (flash or sorted(usable, reverse=True) or [""])[0]
 
 
+# Names that are not chat models, on any of the services.
+NOT_CHAT = ("embed", "tts", "whisper", "dall-e", "moderation", "realtime", "audio", "image",
+            "transcribe", "search", "instruct", "babbage", "davinci", "rerank", "sora", "guard")
+
+
+def _newest(names: list) -> str:
+    """Highest version number wins; the shorter (undated) name breaks a tie."""
+    def rank(name):
+        # Eight-digit date stamps are not versions.
+        numbers = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", name) if len(n) < 6]
+        return (numbers, -len(name))
+    return max(names, key=rank, default="")
+
+
+def preselect(kind: str, models: list) -> str:
+    """A sensible starting choice, always one of the listed models (or "" if none)."""
+    ids = [m.id for m in models]
+    if not ids:
+        return ""
+    chat = [i for i in ids if not any(word in i.lower() for word in NOT_CHAT)] or ids
+    if kind == "gemini":
+        return pick_model(ids, GEMINI_PREFERRED) or chat[0]
+    if kind == "anthropic":
+        default = PROVIDERS[kind].default_model
+        if default in ids:
+            return default
+        for family in ("claude-opus", "claude-sonnet"):
+            found = _newest([i for i in chat if i.startswith(family)])
+            if found:
+                return found
+    elif kind == "openai":
+        plain = [i for i in chat if re.fullmatch(r"gpt-\d+(\.\d+)?o?", i)]
+        return _newest(plain) or _newest([i for i in chat if i.startswith("gpt-")]) or chat[0]
+    elif kind == "openrouter":
+        for pattern in (r"google/gemini-[\d.]+-flash", r"anthropic/claude-sonnet-[\d.\-]+",
+                        r"openai/gpt-[\d.]+"):
+            found = _newest([i for i in chat if re.fullmatch(pattern, i)])
+            if found:
+                return found
+    elif kind == "ollama":
+        return next((m.id for m in models if m.vision), chat[0])
+    return chat[0]
+
+
 class ProvidersModule(Module):
     id = "providers"
     title = "AI providers"
@@ -58,6 +105,8 @@ class ProvidersModule(Module):
             "models": background(self.models),
             "test": background(self.test),
             "quick_gemini": background(self.quick_gemini),
+            "list_draft": background(self.list_draft),
+            "test_draft": background(self.test_draft),
             "usage": self.usage,
         }
 
@@ -92,25 +141,70 @@ class ProvidersModule(Module):
         provider = self.ai.provider(self._profile(profile_id))
         return [vars(m) for m in provider.list_models()]
 
-    def test(self, profile_id: str):
-        """A real round trip with a red square, so "vision works" means it was seen."""
-        from newton.ai.base import ChatRequest, Delta
+    def _draft(self, kind: str, api_key: str, base_url: str, profile_id: str):
+        """A provider built from what is typed in the form, before anything is saved."""
+        cls = PROVIDERS.get(kind)
+        if cls is None:
+            raise ApiError("Unknown provider type.")
+        base_url = base_url.strip().rstrip("/")
+        if base_url == cls.default_base_url:
+            base_url = ""
+        api_key = api_key.strip()
+        profile = self.ai.profile(profile_id) if profile_id else None
+        # A saved key is only reused for the same service at the same address.
+        if not api_key and profile and (profile["kind"], profile["base_url"]) == (kind, base_url):
+            api_key = self.ctx.secrets.get(profile_id, kind)
+        if base_url:
+            http.check_url(base_url, bool(api_key))
+        if cls.needs_key and not api_key and not (base_url and http.is_local(base_url)):
+            raise ApiError("Paste your API key first.")
+        return cls(api_key, base_url)
 
-        profile = self._profile(profile_id)
-        request = ChatRequest(
-            profile["model"], "Answer with one word.",
-            [Turn("user", "What colour is this square?", [Image("image/png", solid_png())])],
-            effort="low", max_tokens=2000, tools=False,
-        )
-        started, parts = time.monotonic(), []
-        for event in self.ai.provider(profile).stream(request, Cancel()):
-            if isinstance(event, Delta):
-                parts.append(event.text)
-        reply = "".join(parts).strip()
-        sees = "red" in reply.lower()
-        self.db.execute("UPDATE ai_profiles SET vision=? WHERE id=?", (int(sees), profile_id))
-        return {"ok": True, "vision": sees, "reply": reply[:200],
+    def list_draft(self, kind: str, api_key: str = "", base_url: str = "", profile_id: str = ""):
+        models = self._draft(kind, api_key, base_url, profile_id).list_models()
+        if not models:
+            raise ApiError("No models are available to this account.")
+        return {"models": [vars(m) for m in models], "selected": preselect(kind, models)}
+
+    def test_draft(self, kind: str, model: str, api_key: str = "", base_url: str = "",
+                   profile_id: str = ""):
+        if not model.strip():
+            raise ApiError("Choose a model first.")
+        return self._probe(self._draft(kind, api_key, base_url, profile_id), model.strip())
+
+    def _probe(self, provider, model: str):
+        """A real round trip with a red square, so "vision works" means it was seen."""
+        def ask(text, images):
+            request = ChatRequest(model, "Answer with one word.", [Turn("user", text, images)],
+                                  effort="low", max_tokens=2000, tools=False)
+            parts, used = [], model
+            for event in provider.stream(request, Cancel()):
+                if isinstance(event, Delta):
+                    parts.append(event.text)
+                elif isinstance(event, Done):
+                    used = event.model or used
+            return "".join(parts).strip(), used
+
+        started = time.monotonic()
+        try:
+            reply, used = ask("What colour is this square?", [Image("image/png", solid_png())])
+            sees = "red" in reply.lower()
+        except ProviderError as error:
+            # Text-only models reject the image outright; see whether text works.
+            try:
+                reply, used = ask("Say OK.", [])
+            except ProviderError:
+                raise error from None
+            sees = False
+        return {"ok": True, "vision": sees, "reply": reply[:200], "model": used,
                 "seconds": round(time.monotonic() - started, 1)}
+
+    def test(self, profile_id: str):
+        profile = self._profile(profile_id)
+        result = self._probe(self.ai.provider(profile), profile["model"])
+        self.db.execute("UPDATE ai_profiles SET vision=? WHERE id=?",
+                        (int(result["vision"]), profile_id))
+        return result
 
     def quick_gemini(self, api_key: str):
         """One field to get started: verify the key, pick a model, save."""

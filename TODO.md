@@ -1,21 +1,17 @@
 # TODO
 
+## Verify by hand (see docs/TESTING.md)
+- [ ] A real answer from each provider you care about; bad key, offline, rate limit
+- [ ] Three shortcuts, region capture and cancel, Google Lens in your browser
+- [ ] Mascot: click, drag, full screen, 125% scale
+- [ ] install.sh on a clean account, twice; uninstall.sh with and without --purge
+
 ## Project
-- [ ] Choose a licence.
-- [ ] Add `LICENSES/` with full texts (LGPL-3.0, GPL-3.0, Apache-2.0, MIT, BSD-2-Clause, OFL-1.1).
+- [ ] Choose a licence
+- [ ] Legal review of PRIVACY.md and the provider terms
 
-## Verify on a clean user account
-- [ ] install.sh, run twice; uninstall.sh with and without --purge
-- [ ] Three shortcuts register and work
-- [ ] Region capture, including cancel
-- [ ] Gemini answer with a live key; bad key, offline and rate limit give plain messages
-- [ ] Google Lens search opens results in the default browser
-- [ ] Mascot: no focus stealing or click blocking; 125% scale
-- [ ] Key never appears in a file or log
-- [ ] Preview before every image send
-
-- [ ] Try every page by hand: home, tasks, focus, progress, calendar, notes, PDF, research
-
-## Not confirmed built
-- [ ] About screen showing third-party notices
-- [ ] Spend cap
+## Later
+- [ ] Voice input
+- [ ] Google Search grounding for research (needs a billed Gemini key)
+- [ ] Count cancelled answers towards the monthly token limit
+- [ ] Treat a cut-off OpenAI-compatible stream as incomplete

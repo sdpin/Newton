@@ -1,0 +1,5 @@
+.weather-form { display: flex; gap: var(--space-2); margin-bottom: var(--space-2); }
+.weather-form .input { flex: 1; min-width: 0; }
+.weather-now { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); }
+.weather-now strong { font-size: var(--text-2xl); }
+.weather-error { color: var(--color-danger); margin-bottom: var(--space-2); }

@@ -1,13 +1,21 @@
 import inspect
 import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from newton.ai.anthropic_provider import AnthropicProvider
-from newton.ai.base import Cancel, ChatRequest, Delta, Done, Image, ProviderError, State, Turn, Usage
+from newton.ai.base import (
+    Cancel, ChatRequest, Delta, Done, Document, Image, ProviderError, State, Turn, Usage,
+)
 from newton.ai.compatible import OllamaProvider, OpenAIProvider
 from newton.ai.gemini import GeminiProvider
+from newton.ai.manager import AiManager
+from newton.ai.prompts import split_tags
+from newton.core.db import Database
+from newton.core.settings import Settings
 
 LINES = "newton.ai.http.post_lines"
 
@@ -88,6 +96,47 @@ class OtherProvidersTest(unittest.TestCase):
                 AnthropicProvider("k", "http://proxy.example")._client()
             headers = AnthropicProvider("", "http://127.0.0.1:1")._client().auth_headers
             self.assertNotIn("secret", str(headers))
+
+    def test_native_pdf_blocks(self):
+        turn = Turn("user", "q", documents=[Document("application/pdf", b"%PDF", "a.pdf")])
+        request = ChatRequest("claude-opus-5-6", "", [turn])
+        block = AnthropicProvider("k").request_kwargs(request)["messages"][0]["content"][0]
+        self.assertEqual((block["type"], block["source"]["media_type"]), ("document", "application/pdf"))
+        block = GeminiProvider("k").body(request)["input"][0]["content"][0]
+        self.assertEqual((block["type"], block["mime_type"]), ("document", "application/pdf"))
+
+
+class BudgetTest(unittest.TestCase):
+    def test_monthly_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Database(Path(tmp) / "db.sqlite3")
+            settings = Settings(db)
+            secrets = mock.Mock(get=mock.Mock(return_value=""))
+            manager = AiManager(db, settings, secrets)
+            profile = {"id": "p", "kind": "ollama", "base_url": "", "name": "o"}
+            lines = [json.dumps({"message": {"content": "a"}}),
+                     json.dumps({"done": True, "prompt_eval_count": 60, "eval_count": 40})]
+            settings.set("ai.monthly_token_limit", 100)
+            with mock.patch(LINES, return_value=lines):
+                run(manager.provider(profile), "m")
+                self.assertEqual(manager.tokens_this_month(), 100)
+                with self.assertRaisesRegex(ProviderError, "Monthly token limit"):
+                    run(manager.provider(profile), "m")
+                settings.set("ai.monthly_token_limit", 0)
+                run(manager.provider(profile), "m")
+            db.close()
+
+
+class TagTest(unittest.TestCase):
+    def test_any_tag_comment_is_stripped(self):
+        good = "<!--jee subject=physics chapter=unknown difficulty=2-->"
+        for raw in (f"A\n{good}", f"A\n{good}\nB", f"A {good}"):
+            text, tags = split_tags(raw)
+            self.assertNotIn("<!--", text)
+            self.assertEqual(tags["difficulty"], 2)
+        for raw in ("A\n<!--jee subject=physics difficulty=2-->", "A\n<!--jee subject=phy"):
+            self.assertEqual(split_tags(raw), ("A", None))
+        self.assertEqual(split_tags("x <!-- note -->"), ("x <!-- note -->", None))
 
 
 if __name__ == "__main__":

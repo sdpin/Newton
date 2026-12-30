@@ -56,6 +56,33 @@
           G.button(text, { kind: "sm", onclick: () => G.try("study.review", { id: item.id, outcome: v }) })))));
   }
 
+  const subjectName = (id) => G.subjects[id] || id;
+
+  function weekly(r) {
+    const group = (title, items, none, line) => h("div.study-group", h("h4", title),
+      items.length ? h("ul", items.map((i) => h("li", line(i)))) : h("p.muted.small", none));
+    const chapter = (i, note) => [G.subjectMark(i.subject), h("span.grow", i.name), note && h("span.muted.small", note)];
+    return [
+      h("p", h("strong", `${G.fmt.minutes(r.minutes)} of ${G.fmt.minutes(r.goal_minutes)}`),
+        ` studied on ${r.days_studied} of 7 days (${G.fmt.day(r.from)} to ${G.fmt.day(r.to)}).`),
+      meter(Math.min(1, r.minutes / (r.goal_minutes || 1))),
+      h("div.study-report",
+        group("Strongest subjects", r.strongest, "Not enough attempts to judge yet.",
+          (i) => [G.subjectMark(i.subject), h("span.grow", subjectName(i.subject)),
+            h("span.muted.small", `${i.percent}% on ${i.attempts} attempts`)]),
+        group("Weakest concepts", r.weakest, "None stand out yet.", (i) => chapter(i)),
+        group("Repeatedly struggled with", r.struggled, "No repeats in the last four weeks.",
+          (i) => chapter(i, `${i.times} times`)),
+        group(`Not revised (${r.not_revised_total})`, r.not_revised, "Nothing is waiting.",
+          (i) => chapter(i, i.reason))),
+      h("h4", "Priorities for next week"),
+      r.priorities.length
+        ? h("ol.study-priorities", r.priorities.map((p) => h("li", p.text, h("span.muted.small", ` · ${p.reason}`))))
+        : h("p.muted.small", "Nothing to flag. Keep the same rhythm."),
+      h("p.muted.small", "Worked out on this computer from your study log, doubts and revision answers."),
+    ];
+  }
+
   async function logDialog() {
     const minutes = h("input.input", { type: "number", min: 1, max: 960, value: 30 });
     const subject = G.select([["", "Other"], ...Object.entries(G.subjects)], "");
@@ -94,14 +121,15 @@
     root.append(page);
 
     return live(body, async () => {
-      const [s, subjects, queue, weak, mock] = await Promise.all(["stats", "chapters", "queue", "weak", "tests"]
-        .map((name) => G.api("study." + name)));
+      const [s, subjects, queue, weak, mock, report] = await Promise.all(
+        ["stats", "chapters", "queue", "weak", "tests", "report"].map((name) => G.api("study." + name)));
       const stat = (label, value) => h("div.card", h("span.muted.small", label), h("strong", value));
       const top = Math.max(1, ...Object.values(s.subjects));
       return [
-        h("div.study-stats", h("div.card.row", ring(s)), stat("Streak", `${s.streak} days`),
+        h("div.study-stats", h("div.card.row", ring(s)), stat("Streak", `${s.streak} day${s.streak === 1 ? "" : "s"}`),
           stat("Last 7 days", G.fmt.minutes(s.week.reduce((n, d) => n + d.minutes, 0))),
           stat("Last 30 days", G.fmt.minutes(s.month_total))),
+        section("Weekly report", ...weekly(report)),
         section("This week", chart(s.week, true)),
         section("Last 30 days", chart(s.month, false),
           Object.entries(s.subjects).map(([id, mins]) =>
@@ -145,6 +173,17 @@
     }) });
   G.widget({ id: "study-week", title: "This week", module: "study", order: 30, column: "side",
     render: (el) => live(el, async () => [chart((await G.api("study.stats")).week, true)]) });
+  G.widget({ id: "study-report", title: "Weekly report", module: "study", order: 50, column: "main",
+    render: (el) => live(el, async () => {
+      const r = await G.api("study.report");
+      return [
+        h("p.small", `${G.fmt.minutes(r.minutes)} of ${G.fmt.minutes(r.goal_minutes)} this week`),
+        meter(Math.min(1, r.minutes / (r.goal_minutes || 1))),
+        r.priorities.length
+          ? h("ol.study-priorities", r.priorities.slice(0, 3).map((p) => h("li", p.text, h("span.muted.small", ` · ${p.reason}`))))
+          : h("p.muted.small", "No priorities to flag yet."),
+        G.button("Full report", { kind: "ghost sm", onclick: () => G.go("study") })];
+    }) });
   G.widget({ id: "study-revise", title: "Revise today", module: "study", order: 40, column: "main",
     render: (el) => live(el, async () => {
       const queue = await G.api("study.queue", { limit: 3 });

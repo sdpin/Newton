@@ -16,19 +16,23 @@ an age checkbox does not change that. The terms also describe the API as for pro
 business use, not consumer use. If any user is under 18, do not use Gemini here; pick another
 provider in Settings.
 
+## Features
+
+- Ask about any screen region: the screenshot is attached to the chat for you
+- Tutor modes: teacher, hint, step by step, find the mistake, concept, shortcut, similar questions
+- PDF attachments and select-to-ask inside a PDF; maths and chemistry rendering
+- Doubt history with search, subjects, pins and saved answers
+- Tasks, JEE checklists, focus timer, calendar, notes
+- Study hours, streak, revision queue and a weekly weak-topics report
+- Web research with numbered sources, optional weather
+- Google Lens search of a screen region, with no AI and no key
+- Floating mascot with a quick panel
+
 ## Status
 
-Nothing below has been verified end to end on a clean machine. Treat every feature as untested
-until it is ticked in `TODO.md`.
-
-| Feature | State |
-|---|---|
-| Ask about a screen region (Spectacle) | code present, not verified |
-| Chat with Gemini (primary provider) | code present, not verified with a live key |
-| Anthropic, OpenAI, OpenRouter, Ollama providers | code present, not verified |
-| Mascot and quick panel | loads on KDE Wayland without errors; interactions not yet checked by hand |
-| Google Lens search of a screen region (no AI, no API key) | upload verified in a headless browser with synthetic images; button, shortcut and your own browser not verified |
-| Dashboard: home, tasks, focus timer, progress, calendar, notes, PDF, research | every page renders without errors in a headless run; 44 automated tests pass; not yet used by hand |
+Automated tests, an end-to-end run against a fake provider and a headless click-through pass.
+**Not yet tried:** any real provider with a real key, and the desktop behaviour a person has to
+check (shortcuts, region capture, dragging the mascot, full screen). See `docs/TESTING.md`.
 
 ## Install
 
@@ -63,4 +67,4 @@ app during tests or exams. Newton is not affiliated with NTA, any IIT, Google or
     ./uninstall.sh            # keeps your data
     ./uninstall.sh --purge    # also deletes data and keys, after confirmation
 
-See also `PRIVACY.md`, `ARCHITECTURE.md`, `THIRD_PARTY_NOTICES.md`.
+See also `docs/TESTING.md`, `PRIVACY.md`, `ARCHITECTURE.md`, `THIRD_PARTY_NOTICES.md`.

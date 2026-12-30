@@ -15,6 +15,16 @@ Window {
     readonly property bool expanded: dragging && width > side
     readonly property string mood: hover.containsMouse && companion.mood === "idle" ? "hover" : companion.mood
     readonly property bool animate: !companion.reducedMotion
+    readonly property bool hideInFullscreen: companion.hideInFullscreen
+    onHideInFullscreenChanged: update() // a layer change applies on the next commit
+
+    function endDrag() {
+        pet.tracking = false
+        dragging = false
+        width = side // the compositor's configure replaced the bindings
+        height = side
+        update()
+    }
 
     width: side
     height: side
@@ -23,7 +33,9 @@ Window {
     visible: companion.mascotVisible && !companion.capturing
 
     LayerShell.Window.scope: "dock"
-    LayerShell.Window.layer: LayerShell.Window.LayerTop // fullscreen apps cover it
+    // KWin keeps an active fullscreen window above LayerTop and below LayerOverlay.
+    LayerShell.Window.layer: companion.hideInFullscreen
+        ? LayerShell.Window.LayerTop : LayerShell.Window.LayerOverlay
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
     LayerShell.Window.exclusionZone: 0
     LayerShell.Window.anchors: dragging
@@ -229,11 +241,9 @@ Window {
                 win.posBottom = win.height - pet.y - win.side
                 companion.saveMargins(win.posRight, win.posBottom)
             }
-            pet.tracking = false
-            win.dragging = false
-            win.width = win.side   // the compositor's configure replaced the bindings
-            win.height = win.side
-            win.update()
+            win.endDrag()
         }
+        // Without this a lost grab would leave a full-screen surface eating clicks.
+        onCanceled: if (win.dragging) win.endDrag()
     }
 }
