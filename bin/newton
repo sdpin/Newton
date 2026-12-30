@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Launch Newton with the project's virtual environment.
+set -euo pipefail
+ROOT="$(dirname "$(dirname "$(readlink -f "$0")")")"
+PY="$ROOT/.venv/bin/python"
+[ -x "$PY" ] || PY=python3
+export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PY" -m newton "$@"

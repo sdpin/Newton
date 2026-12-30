@@ -1,0 +1,14 @@
+.venv/
+.vendor/
+__pycache__/
+*.pyc
+*.sqlite3*
+*.log
+.env
+*.key
+dist/
+build/
+*.pkg.tar.*
+
+# internal notes, never published
+private/

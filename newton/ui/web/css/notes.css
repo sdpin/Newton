@@ -1,0 +1,21 @@
+/* Notes and calendar. */
+.notes-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
+.notes-title { font-size: var(--text-xl); font-weight: var(--weight-bold); }
+.notes-content { flex: 1; min-height: 0; overflow-y: auto; }
+textarea.notes-body { height: 100%; resize: none; font-family: var(--font-mono); }
+
+.cal-page { max-width: 76rem; }
+.cal-month { min-width: 9rem; text-align: center; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); }
+.cal-head { font-size: var(--text-xs); color: var(--color-text-3); text-align: center; }
+.cal-day { display: flex; flex-direction: column; gap: 2px; align-items: stretch; min-width: 0; min-height: 5.25rem; padding: var(--space-1); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
+.cal-day:hover { background: var(--color-hover); }
+.cal-day.outside { opacity: 0.45; }
+.cal-day.today > .num { color: var(--color-accent-text); font-weight: var(--weight-bold); }
+.cal-day[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.cal-event { display: block; font-size: var(--text-xs); border-left: 3px solid var(--kind, var(--color-border-strong)); padding-left: var(--space-1); }
+.cal-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--kind, var(--color-border-strong)); flex: none; }
+[data-kind="exam"] { --kind: var(--color-danger); }
+[data-kind="mock"] { --kind: var(--color-accent); }
+[data-kind="revision"] { --kind: var(--color-success); }
+[data-kind="assignment"] { --kind: var(--color-warning); }

@@ -1,0 +1,27 @@
+/* Tasks and Focus. */
+.task-add { display: flex; flex-direction: column; gap: var(--space-2); }
+.task-add .row .input:first-child { flex: 1; }
+.task-add .row.wrap .input { width: auto; }
+
+.focus-card, .focus-widget { display: flex; flex-direction: column; align-items: center; gap: var(--space-4); }
+.focus-card { padding: var(--space-6) var(--space-4); }
+.focus-controls, .focus-card .row.wrap { justify-content: center; }
+.focus-inputs { width: min(36rem, 100%); }
+.focus-inputs .input:first-child { flex: 1; min-width: 12rem; }
+.focus-inputs select.input { width: auto; }
+.focus-inputs .focus-minutes { width: 8rem; }
+
+.ring { position: relative; flex: none; }
+.ring.big { width: min(20rem, 70vw); aspect-ratio: 1; }
+.ring.small { width: 9rem; aspect-ratio: 1; }
+.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 9; }
+.ring-track { stroke: var(--color-selected); }
+.ring-arc { stroke: var(--color-accent); stroke-linecap: round; transition: stroke-dashoffset 0.25s linear; }
+.ring:not([data-phase="work"]) .ring-arc { stroke: var(--color-success); }
+.ring-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ring-time { font: var(--weight-bold) 4rem / 1 var(--font-display); }
+.ring.small .ring-time { font-size: var(--text-2xl); }
+.ring-caption { color: var(--color-text-3); max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ring.small .ring-caption { font-size: var(--text-xs); }
+html[data-motion="reduced"] .ring-arc { transition: none; }

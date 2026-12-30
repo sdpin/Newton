@@ -1,0 +1,128 @@
+/* Home dashboard. Only transform and opacity animate. */
+.home.page { max-width: 62rem; gap: var(--space-4); }
+.home > * { animation: home-rise var(--dur-slow) var(--ease-out) both; }
+.home > :nth-child(2) { animation-delay: 40ms; }
+.home > :nth-child(3) { animation-delay: 80ms; }
+.home > :nth-child(4) { animation-delay: 110ms; }
+@keyframes home-rise { from { opacity: 0; transform: translateY(var(--motion-shift)); } }
+
+/* ------------------------------------------------------------------ hero */
+.home-hero {
+  position: relative; overflow: hidden; isolation: isolate;
+  display: flex; align-items: center; gap: var(--space-5);
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(120deg,
+    var(--color-surface) 20%,
+    color-mix(in srgb, var(--color-accent-soft) 85%, var(--color-surface)));
+}
+.home-glow {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(22rem 14rem at 92% -20%, color-mix(in srgb, var(--color-accent) 24%, transparent), transparent 70%),
+    radial-gradient(16rem 10rem at 4% 120%, color-mix(in srgb, var(--color-spark) 16%, transparent), transparent 70%);
+}
+.home-mascot { flex: none; width: 104px; height: 104px; }
+.home-greet { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.home-greet h1 { font-size: var(--text-3xl); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.home-greet p { color: var(--color-text-2); font-size: var(--text-lg); }
+.home-date-line { font-size: var(--text-xs); font-weight: var(--weight-medium); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-accent-text); }
+
+.home-count {
+  flex: none; min-width: 12rem; max-width: 18rem;
+  display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1);
+  padding-left: var(--space-5); border-left: 1px solid var(--color-border);
+  text-align: right;
+}
+.home-days { display: flex; align-items: baseline; gap: var(--space-2); color: var(--color-text-2); }
+.home-days strong { font: var(--weight-bold) 3.5rem / 1 var(--font-display); color: var(--color-text); letter-spacing: -0.03em; }
+.home-count-label { font-size: var(--text-sm); color: var(--color-text-2); font-weight: var(--weight-medium); }
+.home-count-title { font: var(--weight-bold) var(--text-xl) / var(--leading-tight) var(--font-display); }
+.home-link {
+  display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--hit-min);
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font: inherit; font-size: var(--text-sm); color: var(--color-accent-text);
+}
+.home-link:hover span:last-child { text-decoration: underline; }
+.home-date { display: flex; gap: var(--space-2); }
+.home-date .input { width: 10rem; }
+
+/* --------------------------------------------------------- quick actions */
+.home-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.home-actions > .home-action { flex: 1 1 12rem; min-width: 0; }
+.home-actions > .home-action.primary { flex: 1.4 1 17rem; }
+.home-action {
+  position: relative; display: flex; align-items: center; gap: var(--space-4);
+  padding: var(--space-4) var(--space-4); min-height: 5rem;
+  border: 1px solid var(--color-border); border-radius: var(--radius-lg);
+  background: var(--color-surface); color: var(--color-text);
+  font: inherit; text-align: left; cursor: pointer;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+/* Lift shadow and edge live on a pseudo-element so only opacity changes. */
+.home-action::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  border: 1px solid var(--color-accent); box-shadow: var(--shadow-pop);
+  opacity: 0; transition: opacity var(--dur-base);
+}
+.home-action:hover { transform: translateY(-2px); }
+.home-action:hover::after, .home-action:focus-visible::after { opacity: 1; }
+.home-action:active { transform: translateY(0); }
+.home-action.primary {
+  border-color: transparent; color: var(--color-on-accent);
+  background: linear-gradient(125deg, var(--color-accent), color-mix(in srgb, var(--color-accent) 70%, var(--color-accent-hover)) 55%, var(--color-accent-hover));
+}
+.home-action-icon {
+  display: grid; place-items: center; width: 2.75rem; height: 2.75rem; flex: none;
+  border-radius: var(--radius-md); background: var(--color-accent-soft); color: var(--color-accent-text);
+}
+.home-action.primary .home-action-icon { background: color-mix(in srgb, var(--color-on-accent) 18%, transparent); color: var(--color-on-accent); }
+.home-action-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.home-action-text strong { font-size: var(--text-lg); font-weight: var(--weight-bold); }
+.home-action-text span { font-size: var(--text-sm); color: var(--color-text-3); }
+.home-action.primary .home-action-text span { color: var(--color-on-accent); }
+.home-action-go { display: inline-flex; opacity: 0.45; transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base); }
+.home-action:hover .home-action-go { opacity: 1; transform: translate(2px, -2px); }
+
+/* ----------------------------------------------------------------- board */
+.home-toolbar { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.home-toolbar h2 { font-size: var(--text-lg); }
+.home-board { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-4); align-items: start; }
+.home-board.is-single { grid-template-columns: minmax(0, 1fr); }
+.home-column { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.home-card {
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4) var(--space-4);
+  display: flex; flex-direction: column; gap: var(--space-2); min-width: 0;
+}
+.home-card-head { display: flex; align-items: center; gap: var(--space-1); min-height: var(--hit-min); }
+.home-card-head h3 { flex: 1; min-width: 0; font-size: var(--text-sm); color: var(--color-text-3); font-weight: var(--weight-medium); letter-spacing: 0.02em; }
+.home-card-body { min-width: 0; }
+.home-card-body .empty { padding: var(--space-3); }
+.home-board.is-editing .home-card { border-style: dashed; border-color: var(--color-border-strong); }
+.home-card.is-hidden .home-card-head h3 { opacity: 0.55; text-decoration: line-through; }
+.home-none { grid-column: 1 / -1; text-align: center; padding: var(--space-6); }
+
+/* ---------------------------------------------------------- built-in cards */
+.home-recent, .home-tips { list-style: none; margin: 0; padding: 0; }
+.home-recent a {
+  display: flex; align-items: center; gap: var(--space-3); min-height: 2.5rem;
+  margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2);
+  border-radius: var(--radius-md); color: var(--color-text); text-decoration: none;
+}
+.home-recent a:hover { background: var(--color-hover); }
+.home-recent .truncate { flex: 1; min-width: 0; }
+.home-when { white-space: nowrap; }
+.home-dot { display: grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: var(--radius-sm); background: var(--color-accent-soft); color: var(--color-accent-text); }
+.home-go { display: inline-flex; color: var(--color-text-3); opacity: 0; transform: translateX(-4px); transition: opacity var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
+.home-recent a:hover .home-go, .home-recent a:focus-visible .home-go { opacity: 1; transform: none; }
+.home-blank { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; }
+.home-blank-icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; flex: none; border-radius: var(--radius-full); background: var(--color-accent-soft); color: var(--color-accent-text); }
+.home-tips li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 1.875rem; font-size: var(--text-sm); color: var(--color-text-2); }
+
+@media (max-width: 960px) {
+  .home-board { grid-template-columns: minmax(0, 1fr); }
+  .home-hero { flex-wrap: wrap; }
+  .home-mascot { display: none; }
+}

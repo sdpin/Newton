@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "newton"
+dynamic = ["version"]
+description = "Study companion for KDE Plasma"
+readme = "README.md"
+requires-python = ">=3.12"
+# PySide6 comes from the distribution (pacman), never from PyPI.
+dependencies = ["anthropic>=2.25,<3"]
+
+[tool.setuptools.dynamic]
+version = { attr = "newton.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["newton*"]

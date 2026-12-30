@@ -1,0 +1,169 @@
+/* Newton design tokens. Spec: ../research/ui-design.md
+   Colours are light-dark(LIGHT, DARK). Theme follows the OS; the host app
+   should force it with <html data-theme="light|dark">.
+   Motion: <html data-motion="reduced|full"> overrides the media query. */
+
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces */
+  --color-bg:             light-dark(#f8f7f3, #181816);
+  --color-sidebar:        light-dark(#efede6, #121211);
+  --color-surface:        light-dark(#ffffff, #1f1f1c);
+  --color-surface-raised: light-dark(#ffffff, #272723);
+  --color-hover:          light-dark(#eae8e0, #2e2e29);
+  --color-selected:       light-dark(#e3e1d7, #363630);
+
+  /* Lines: --color-border is decorative only; use -strong for control edges */
+  --color-border:         light-dark(#e0ddd3, #33332e);
+  --color-border-strong:  light-dark(#807e74, #7c7b72);
+
+  /* Text */
+  --color-text:           light-dark(#1d1c19, #ecebe4);
+  --color-text-2:         light-dark(#4b4942, #bfbdb3);
+  --color-text-3:         light-dark(#615f56, #a3a197);
+
+  /* Accent: ink teal */
+  --color-accent:         light-dark(#12766c, #4fc1b0);
+  --color-accent-hover:   light-dark(#0e635b, #6bd0c1);
+  --color-on-accent:      light-dark(#ffffff, #08201d);
+  --color-accent-text:    light-dark(#0e635b, #6bd0c1);
+  --color-accent-soft:    light-dark(#dcefea, #1c3330);
+  --color-focus:          light-dark(#12766c, #7ddccd);
+
+  /* Status: always paired with an icon or word */
+  --color-success:        light-dark(#2a682f, #86c98c);
+  --color-success-soft:   light-dark(#e2f0e0, #213023);
+  --color-warning:        light-dark(#7a5000, #e3b45a);
+  --color-warning-soft:   light-dark(#f8ecd0, #342b19);
+  --color-danger:         light-dark(#b0251d, #f4938a);
+  --color-danger-soft:    light-dark(#fae4e1, #3b2422);
+
+  /* Marigold: mascot and streak only. Decorative, never text. */
+  --color-spark:          #f2b134;
+
+  /* Subjects: marks only (dot, bar, edge), always with P / C / M label */
+  --color-physics:        light-dark(#2a6fdb, #4a8fe7);
+  --color-chemistry:      light-dark(#c2600f, #cf7428);
+  --color-maths:          light-dark(#a8468f, #c563ab);
+
+  --color-scrim:          light-dark(rgb(29 28 25 / 0.32), rgb(0 0 0 / 0.55));
+  --color-shadow:         light-dark(rgb(29 28 25 / 0.14), rgb(0 0 0 / 0.45));
+
+  /* Type (rem, so a UI-scale setting can change the root size) */
+  --font-ui: "Inter", "Adwaita Sans", "Noto Sans", "Noto Sans Devanagari", sans-serif;
+  --font-display: "Source Serif 4", "Noto Serif", "Noto Serif Devanagari", serif;
+  --font-mono: "JetBrains Mono", "Adwaita Mono", "Hack", "Noto Sans Mono", monospace;
+  --text-xs: 0.75rem;     /* 12: captions, key hints */
+  --text-sm: 0.8125rem;   /* 13: metadata */
+  --text-md: 0.875rem;    /* 14: UI default */
+  --text-lg: 1rem;        /* 16: chat, notes */
+  --text-xl: 1.25rem;     /* 20: section heading */
+  --text-2xl: 1.5rem;     /* 24: page title (display) */
+  --text-3xl: 2rem;       /* 32: greeting (display) */
+  --text-timer: 5.5rem;   /* 88: focus timer, tabular figures */
+  --leading-tight: 1.25;
+  --leading-ui: 1.45;
+  --leading-read: 1.65;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 600;
+
+  /* Spacing (4px grid) */
+  --space-0: 0.125rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+
+  /* Radii */
+  --radius-sm: 4px;       /* checkbox, tag */
+  --radius-md: 8px;       /* button, input, list row */
+  --radius-lg: 12px;      /* panel, popover */
+  --radius-xl: 16px;      /* modal, quick panel */
+  --radius-full: 999px;
+
+  /* Shadows: overlays only. Page content is separated by hairlines. */
+  --shadow-pop: 0 4px 12px var(--color-shadow);
+  --shadow-modal: 0 16px 40px var(--color-shadow);
+
+  /* Motion */
+  --dur-instant: 80ms;    /* hover, press */
+  --dur-fast: 120ms;      /* checkbox, toggle */
+  --dur-base: 180ms;      /* popover, row insert */
+  --dur-slow: 260ms;      /* panel, sidebar */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --motion-shift: 6px;    /* entrance offset */
+
+  /* Layout */
+  --sidebar-w: 13.75rem;       /* 220 */
+  --sidebar-w-rail: 3.5rem;    /* 56 */
+  --list-w: 16rem;             /* 256 */
+  --reading-max: 45rem;        /* 720 */
+  --header-h: 2.75rem;         /* 44 */
+  --control-h: 2rem;           /* 32 */
+  --hit-min: 1.5rem;           /* 24, WCAG 2.5.8 */
+
+  --z-sticky: 10;
+  --z-pop: 20;
+  --z-modal: 30;
+  --z-toast: 40;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* Stronger separation on request */
+:root[data-contrast="more"] {
+  --color-border: var(--color-border-strong);
+  --color-text-2: var(--color-text);
+  --color-text-3: var(--color-text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Reduced motion: transitions become instant, loops stop. */
+:root[data-motion="reduced"] {
+  --dur-instant: 0ms;
+  --dur-fast: 0ms;
+  --dur-base: 0ms;
+  --dur-slow: 0ms;
+  --motion-shift: 0px;
+}
+
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) {
+    --dur-instant: 0ms;
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+    --motion-shift: 0px;
+  }
+
+  :root:not([data-motion="full"]) *,
+  :root:not([data-motion="full"]) *::before,
+  :root:not([data-motion="full"]) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

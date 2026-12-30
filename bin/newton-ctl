@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Fast forwarder for global shortcuts: no Qt, just a message to the running app."""
+
+import os
+import socket
+import sys
+
+COMMANDS = ("show", "capture", "lens", "panel", "toggle-mascot", "quit")
+
+
+def main():
+    command = sys.argv[1] if len(sys.argv) > 1 else "show"
+    if command not in COMMANDS:
+        sys.exit(f"usage: newton-ctl [{'|'.join(COMMANDS)}]")
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    name = os.environ.get("NEWTON_INSTANCE", "newton")
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(2)
+            client.connect(os.path.join(runtime, f"{name}.sock"))
+            client.sendall(f"{command}\n".encode())
+    except OSError:
+        if command != "quit":  # not running yet: start it and do the thing
+            launcher = os.path.join(os.path.dirname(os.path.realpath(__file__)), "newton")
+            os.execv(launcher, [launcher, command])
+
+
+if __name__ == "__main__":
+    main()
