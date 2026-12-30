@@ -4,6 +4,7 @@ Reads the other modules through the registry, so it keeps working when a feature
 is switched off.
 """
 
+import base64
 import datetime
 import logging
 
@@ -180,12 +181,16 @@ class Companion(QObject):
     statusText = Property(str, _status, notify=changed)
     theme = Property(str, lambda self: self.desktop.appearance_theme(), notify=changed)
     size = Property(int, lambda self: max(56, min(int(self._setting("mascot.size")), 180)), notify=changed)
-    def _current_look(self):
-        return mascots.look(self._setting("mascot.preset"), self._setting("mascot.style"),
-                            self._setting("mascot.eyes"))
+    def _choice(self):
+        return (self._setting("mascot.preset"), self._setting("mascot.style"),
+                self._setting("mascot.eyes"))
 
-    look = Property("QVariantMap", _current_look, notify=lookChanged)
-    bodyColor = Property(str, lambda self: self._current_look()["bodyColor"], notify=lookChanged)
+    def _frames(self):
+        return {name: "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+                for name, svg in mascots.frames(*self._choice()).items()}
+
+    frames = Property("QVariantMap", _frames, notify=lookChanged)
+    bodyColor = Property(str, lambda self: mascots.base_color(*self._choice()[:2]), notify=lookChanged)
     marginRight = Property(int, lambda self: int(self._setting("mascot.margin_right")), notify=changed)
     marginBottom = Property(int, lambda self: int(self._setting("mascot.margin_bottom")), notify=changed)
     mascotVisible = Property(bool, lambda self: bool(self._setting("mascot.visible")), notify=changed)

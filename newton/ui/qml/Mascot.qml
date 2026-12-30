@@ -1,9 +1,9 @@
 // Newton, the desktop companion: a layer-shell surface in the bottom-right corner.
-// Geometry matches docs/design/mascot/*.svg on a 128x128 canvas. Only transforms
-// and opacity animate (old integrated GPU), and nothing loops while idle.
+// The characters are drawn by newton/core/mascots.py, one frame per mood. Only the
+// transform and visibility of those frames change (old integrated GPU), and nothing
+// loops while idle.
 import QtQuick
 import QtQuick.Window
-import QtQuick.Shapes
 import org.kde.layershell 1.0 as LayerShell
 
 Window {
@@ -64,167 +64,59 @@ Window {
             anchors.centerIn: parent
             scale: companion.size / 128
 
-            readonly property var look: companion.look
-            readonly property color body: look.bodyColor
-            readonly property color spark: look.spark
-            property real blink: 1
-            property real glance: 0
+            readonly property var frames: companion.frames
+            readonly property int pixels: Math.ceil(companion.size * Screen.devicePixelRatio)
+            property bool blinking: false
+            property bool mouthOpen: true
+            property real hop: 0
+            property real squash: 0 // positive flattens, negative stretches
+            property real sway: 0
+            property real lean: win.mood === "listening" ? -6 : 0
+            Behavior on lean { enabled: win.animate; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
 
-            // Shape for the morphing preset: two ripples and a squash, eased without overshoot.
-            property real ripple2: look.morph && win.mood === "responding" ? 0.07 : 0
-            property real ripple3: !look.morph ? 0 : win.mood === "celebrating" ? 0.13 : win.mood === "thinking" ? 0.08 : 0
-            property real wide: win.mood === "sleeping" ? 1.12 : win.mood === "listening" ? 0.92 : win.mood === "hover" ? 1.04 : 1
-            property real tall: win.mood === "sleeping" ? 0.84 : win.mood === "listening" ? 1.08 : win.mood === "hover" ? 0.97 : 1
-            Behavior on ripple2 { enabled: win.animate; NumberAnimation { duration: 320; easing.type: Easing.OutExpo } }
-            Behavior on ripple3 { enabled: win.animate; NumberAnimation { duration: 320; easing.type: Easing.OutExpo } }
-            Behavior on wide { enabled: win.animate; NumberAnimation { duration: 260; easing.type: Easing.OutExpo } }
-            Behavior on tall { enabled: win.animate; NumberAnimation { duration: 260; easing.type: Easing.OutExpo } }
-
-            function blobPath(a2, a3) {
-                let path = ""
-                for (let i = 0; i < 48; i++) {
-                    const t = i / 48 * 2 * Math.PI
-                    const r = 37 * (1 + a2 * Math.cos(2 * t) + a3 * Math.cos(3 * t + Math.PI / 2))
-                    path += (i ? " L" : "M") + (64 + r * Math.cos(t)).toFixed(2) + " " + (74 + r * Math.sin(t)).toFixed(2)
-                }
-                return path + " Z"
-            }
-
-            component Part: Shape {
-                required property var modelData
-                anchors.fill: parent
-                preferredRendererType: Shape.CurveRenderer
-                transform: Rotation {
-                    origin.x: modelData.wiggle ? modelData.wiggle[0] : 0
-                    origin.y: modelData.wiggle ? modelData.wiggle[1] : 0
-                    angle: modelData.wiggle && (win.mood === "hover" || win.mood === "celebrating") ? -12 : 0
-                    Behavior on angle { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                }
-                ShapePath {
-                    fillColor: modelData.fill
-                    strokeColor: modelData.stroke
-                    strokeWidth: modelData.width > 0 ? modelData.width : -1
-                    capStyle: ShapePath.RoundCap
-                    joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: modelData.d }
+            readonly property string pose: {
+                if (win.dragging) return "listening"
+                switch (win.mood) {
+                case "responding": return mouthOpen ? "talking" : "idle"
+                case "celebrating": return "happy"
+                case "hover":
+                case "listening":
+                case "thinking":
+                case "sleeping": return win.mood
+                default: return blinking ? "blink" : "idle"
                 }
             }
 
-            Rectangle { x: 30; y: 113; width: 68; height: 10; radius: 5; color: "#000000"; opacity: 0.18 }
-
-            Item {
-                id: character
+            component Frame: Image {
                 width: 128
                 height: 128
-                property real hop: 0
+                sourceSize: Qt.size(art.pixels, art.pixels)
+            }
+
+            Frame {
+                source: art.frames.shadow
+                transform: Scale { origin.x: 64; origin.y: 118; xScale: 1 + art.hop / 40; yScale: xScale }
+            }
+
+            Item {
+                width: 128
+                height: 128
                 transform: [
-                    Scale { origin.x: 64; origin.y: 111; xScale: art.wide; yScale: art.tall },
-                    Translate { y: character.hop }
+                    Scale { origin.x: 64; origin.y: 112; xScale: 1 + art.squash; yScale: 1 - art.squash },
+                    Rotation { origin.x: 64; origin.y: 112; angle: art.lean + art.sway },
+                    Translate { y: art.hop }
                 ]
-
-                Repeater { model: art.look.behind; delegate: Part {} }
-                Shape {
-                    anchors.fill: parent
-                    preferredRendererType: Shape.CurveRenderer
-                    ShapePath {
-                        fillColor: art.body
-                        strokeColor: "transparent"
-                        PathSvg { path: art.look.morph ? art.blobPath(art.ripple2, art.ripple3) : art.look.body }
+                Repeater {
+                    model: ["idle", "blink", "hover", "listening", "thinking", "talking", "happy", "sleeping"]
+                    Frame {
+                        required property string modelData
+                        source: art.frames[modelData]
+                        visible: art.pose === modelData
                     }
                 }
-                Repeater { model: art.look.front; delegate: Part {} }
-
-                Item {
-                    width: 128
-                    height: 128
-                    transform: Translate { x: art.glance }
-
-                    Repeater {
-                        model: art.look.eyes.style === "happy" ? [] : art.look.eyes.centers
-                        Rectangle {
-                            required property var modelData
-                            x: modelData[0] - width / 2
-                            y: modelData[1] - height / 2
-                            width: art.look.eyes.w
-                            height: art.look.eyes.h
-                            radius: art.look.eyes.style === "square" ? 3 : width / 2
-                            color: art.look.eyes.color
-                            transform: Scale {
-                                origin.y: art.look.eyes.h / 2
-                                yScale: win.mood === "sleeping" ? 0.15 : art.blink
-                            }
-                        }
-                    }
-                    Repeater {
-                        model: art.look.eyes.style === "happy" ? art.look.eyes.arcs : []
-                        Shape {
-                            required property var modelData
-                            anchors.fill: parent
-                            preferredRendererType: Shape.CurveRenderer
-                            ShapePath {
-                                strokeColor: art.look.eyes.color
-                                strokeWidth: 4
-                                fillColor: "transparent"
-                                capStyle: ShapePath.RoundCap
-                                PathSvg { path: modelData }
-                            }
-                        }
-                    }
-                }
-
-                Shape {
-                    anchors.fill: parent
-                    visible: art.look.mouth.shown && win.mood !== "responding"
-                    preferredRendererType: Shape.CurveRenderer
-                    ShapePath {
-                        strokeColor: art.look.mouth.color
-                        strokeWidth: 3
-                        fillColor: "transparent"
-                        capStyle: ShapePath.RoundCap
-                        PathSvg { path: art.look.mouth.smile }
-                    }
-                }
-                Shape {
-                    anchors.fill: parent
-                    visible: art.look.mouth.shown && win.mood === "responding"
-                    preferredRendererType: Shape.CurveRenderer
-                    transform: Scale { id: mouth; origin.x: art.look.mouth.x; origin.y: art.look.mouth.y - 3 }
-                    ShapePath {
-                        fillColor: art.look.mouth.color
-                        strokeColor: "transparent"
-                        PathSvg { path: art.look.mouth.open }
-                    }
-                }
-            }
-
-            Item {
-                id: orbit
-                width: 128
-                height: 128
-                visible: art.look.dot || win.mood === "thinking" || win.mood === "listening"
-                Rectangle {
-                    x: 103
-                    y: win.mood === "sleeping" ? 100 : win.mood === "hover" ? 11 : 17
-                    width: 14; height: 14; radius: 7
-                    color: art.spark
-                    border.color: art.body
-                    border.width: 3
-                    scale: win.mood === "listening" ? 1.35 : 1
-                    Behavior on y { NumberAnimation { duration: 200 } }
-                }
-            }
-
-            Text {
-                x: 92; y: 26
-                visible: win.mood === "sleeping"
-                text: "z z"
-                color: art.body
-                font.pixelSize: 20
-                font.bold: true
             }
 
             Repeater {
-                id: confetti
                 model: 6
                 Rectangle {
                     required property int index
@@ -232,7 +124,7 @@ Window {
                     readonly property real angle: index * Math.PI / 3
                     visible: win.mood === "celebrating" && win.animate
                     width: 7; height: 7; radius: 2
-                    color: index % 2 ? art.spark : art.body
+                    color: index % 2 ? "#ffd34d" : companion.bodyColor
                     x: 61 + Math.cos(angle) * 58 * spread
                     y: 61 + Math.sin(angle) * 58 * spread
                     opacity: 1 - spread
@@ -244,52 +136,75 @@ Window {
         }
     }
 
-    // Idle life is only a blink or a glance now and then: short animations, no loop.
+    // A change of mood lands with a small squash; a hover also gets a wiggle.
+    onMoodChanged: {
+        breathe.stop()
+        art.squash = 0
+        if (!animate || mood === "celebrating") return
+        pop.restart()
+        if (mood === "hover") wiggle.restart()
+    }
+    SequentialAnimation {
+        id: pop
+        NumberAnimation { target: art; property: "squash"; to: 0.07; duration: 70; easing.type: Easing.OutQuad }
+        NumberAnimation { target: art; property: "squash"; to: 0; duration: 260; easing.type: Easing.OutBack }
+    }
+    SequentialAnimation {
+        id: wiggle
+        onStopped: art.sway = 0
+        NumberAnimation { target: art; property: "sway"; to: 6; duration: 110; easing.type: Easing.OutQuad }
+        NumberAnimation { target: art; property: "sway"; to: -4; duration: 150; easing.type: Easing.InOutQuad }
+        NumberAnimation { target: art; property: "sway"; to: 0; duration: 160; easing.type: Easing.InOutQuad }
+    }
+
+    // Idle life is only a blink or a breath now and then: short animations, no loop.
     Timer {
-        interval: 4000 + Math.random() * 3000
-        running: win.visible && win.animate && win.mood !== "sleeping"
+        interval: 3500 + Math.random() * 3000
+        running: win.visible && win.animate && win.mood === "idle"
         repeat: true
         onTriggered: {
-            interval = 4000 + Math.random() * 3000
-            if (Math.random() < 0.3 && win.mood === "idle") {
-                glanceAnimation.to = Math.random() < 0.5 ? -3 : 3
-                glanceAnimation.start()
-            } else {
-                blinkAnimation.start()
-            }
+            interval = 3500 + Math.random() * 3000
+            if (Math.random() < 0.35) breathe.restart()
+            else blink.restart()
         }
     }
     SequentialAnimation {
-        id: glanceAnimation
-        property real to: 3
-        NumberAnimation { target: art; property: "glance"; to: glanceAnimation.to; duration: 140; easing.type: Easing.OutExpo }
-        PauseAnimation { duration: 700 }
-        NumberAnimation { target: art; property: "glance"; to: 0; duration: 180; easing.type: Easing.OutExpo }
+        id: blink
+        PropertyAction { target: art; property: "blinking"; value: true }
+        PauseAnimation { duration: 120 }
+        PropertyAction { target: art; property: "blinking"; value: false }
     }
     SequentialAnimation {
-        id: blinkAnimation
-        NumberAnimation { target: art; property: "blink"; to: 0.1; duration: 70 }
-        NumberAnimation { target: art; property: "blink"; to: 1; duration: 70 }
+        id: breathe
+        NumberAnimation { target: art; property: "squash"; to: -0.025; duration: 700; easing.type: Easing.InOutSine }
+        NumberAnimation { target: art; property: "squash"; to: 0; duration: 700; easing.type: Easing.InOutSine }
     }
     SequentialAnimation {
         running: win.mood === "thinking" && win.animate
         loops: Animation.Infinite
-        onStopped: orbit.rotation = 0
-        NumberAnimation { target: orbit; property: "rotation"; from: -20; to: 20; duration: 1200; easing.type: Easing.InOutSine }
-        NumberAnimation { target: orbit; property: "rotation"; from: 20; to: -20; duration: 1200; easing.type: Easing.InOutSine }
+        onStopped: art.sway = 0
+        NumberAnimation { target: art; property: "sway"; to: 4; duration: 1100; easing.type: Easing.InOutSine }
+        NumberAnimation { target: art; property: "sway"; to: -4; duration: 1100; easing.type: Easing.InOutSine }
     }
-    SequentialAnimation {
+    Timer {
+        interval: 160
         running: win.mood === "responding" && win.animate
-        loops: Animation.Infinite
-        NumberAnimation { target: mouth; property: "yScale"; from: 0.35; to: 1; duration: 140 }
-        NumberAnimation { target: mouth; property: "yScale"; from: 1; to: 0.35; duration: 140 }
+        repeat: true
+        onTriggered: art.mouthOpen = !art.mouthOpen
+        onRunningChanged: art.mouthOpen = true
     }
     SequentialAnimation {
         running: win.mood === "celebrating" && win.animate
         loops: 2
-        onStopped: character.hop = 0
-        NumberAnimation { target: character; property: "hop"; to: -14; duration: 180; easing.type: Easing.OutQuad }
-        NumberAnimation { target: character; property: "hop"; to: 0; duration: 240; easing.type: Easing.InQuad }
+        onStopped: { art.hop = 0; art.squash = 0 }
+        NumberAnimation { target: art; property: "squash"; to: 0.1; duration: 90 }
+        ParallelAnimation {
+            NumberAnimation { target: art; property: "hop"; to: -12; duration: 180; easing.type: Easing.OutQuad }
+            NumberAnimation { target: art; property: "squash"; to: -0.05; duration: 180 }
+        }
+        NumberAnimation { target: art; property: "hop"; to: 0; duration: 200; easing.type: Easing.InQuad }
+        NumberAnimation { target: art; property: "squash"; to: 0.1; duration: 80 }
+        NumberAnimation { target: art; property: "squash"; to: 0; duration: 160; easing.type: Easing.OutBack }
     }
 
     MouseArea {

@@ -181,10 +181,11 @@
     const chosen = data.current;
     const gallery = h("div.mascot-gallery", data.presets.map((p) => h("button.mascot-card", {
       type: "button", title: p.about, "aria-pressed": String(p.id === chosen.preset),
-      onclick: () => pick([["mascot.preset", p.id], ["mascot.style", p.color]]),
+      onclick: () => pick([["mascot.preset", p.id], ["mascot.style", "default"]]),
     }, h("img", { src: G.svgUrl(p.svg), alt: "", width: 72, height: 72 }), h("span", p.name))));
     const swatches = h("div.swatches", data.colors.map((c) => h("button.swatch", {
-      type: "button", "aria-label": `Colour ${c.id}`, "aria-pressed": String(c.id === chosen.color),
+      type: "button", "aria-label": c.id === "default" ? "Colour as designed" : `Colour ${c.id}`,
+      title: c.id === "default" ? "As designed" : null, "aria-pressed": String(c.id === chosen.color),
       style: { backgroundColor: c.hex }, onclick: () => pick([["mascot.style", c.id]]),
     })));
     const eyes = G.select(data.eyes.map((e) => [e.id, e.name]), chosen.eyes, (v) => pick([["mascot.eyes", v]]));

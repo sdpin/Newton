@@ -28,8 +28,10 @@ API key or the network.
 - A feature is a module: `newton/modules/<id>/`, a view in `newton/ui/web/js/views/`. Read
   [docs/MODULES.md](docs/MODULES.md) first.
 - Modules do not import Qt at module level and do not import each other's internals.
-- Mascot characters are data in `newton/core/mascots.py`. They must be **original**: do not add
-  another product's or anyone else's character.
+- Mascot characters are drawn in code in `newton/core/mascots.py`: paths and gradients only, one
+  frame per mood, shared by the desktop and the window. They must be **original**: do not add
+  another product's or anyone else's character. After changing the default one, regenerate
+  `newton/ui/mascot/idle.svg` (a test checks it).
 
 ## Rules that are not negotiable
 

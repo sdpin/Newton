@@ -66,14 +66,14 @@ class AppModule(Module):
         """The presets and the current look, with still pictures for the window."""
         get = self.ctx.settings.get
         current = {"preset": get("mascot.preset"), "color": get("mascot.style"), "eyes": get("mascot.eyes")}
+        own = mascots.base_color(current["preset"], "default")
         return {
-            "presets": [{"id": key, "name": p["name"], "about": p["about"], "color": p["color"],
-                         "svg": mascots.svg(mascots.look(key, p["color"]))}
-                        for key, p in mascots.PRESETS.items()],
-            "colors": [{"id": key, "hex": value} for key, value in mascots.COLORS.items()],
+            "presets": [{"id": key, "name": c.name, "about": c.about, "svg": mascots.svg(key)}
+                        for key, c in mascots.PRESETS.items()],
+            "colors": [{"id": key, "hex": own if key == "default" else value}
+                       for key, value in mascots.COLORS.items()],
             "eyes": [{"id": key, "name": name} for key, name in mascots.EYES.items()],
-            "current": {**current, "svg": mascots.svg(mascots.look(
-                current["preset"], current["color"], current["eyes"]))},
+            "current": {**current, "svg": mascots.svg(current["preset"], current["color"], current["eyes"])},
         }
 
     def set_setting(self, key: str, value):

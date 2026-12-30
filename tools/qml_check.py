@@ -140,19 +140,22 @@ def main(argv):
 
         # Every preset, one row each, in the moods that change the drawing most.
         rows = []
-        for preset, data in mascots.PRESETS.items():
+        for preset in mascots.PRESETS:
             companion._on_event("chat.done", {"conversation_id": 1})
             companion.set_capturing(False)
             companion._wake()
             ctx.settings.set("mascot.preset", preset)
-            ctx.settings.set("mascot.style", data["color"])
+            ctx.settings.set("mascot.style", "default")
             row = []
-            for mood in ("idle", "hover", "thinking", "responding", "sleeping"):
+            for mood in ("idle", "hover", "listening", "thinking", "responding", "celebrating", "sleeping"):
+                # Each mood starts from rest, so the one before does not leak into the picture.
+                companion.set_capturing(False)
+                companion._calm()
+                companion._on_event("chat.done", {"conversation_id": 1})
+                wait(80)
                 enter(mood, companion, mascot)
                 wait(450)
                 row.append(shot(mascot, output / f"preset-{preset}-{mood}.png", "#5b6470"))
-                if mood == "responding":
-                    companion._on_event("chat.done", {"conversation_id": 1})
             rows.append(row)
         ctx.settings.set("mascot.preset", "classic")
         ctx.settings.set("mascot.style", "default")
