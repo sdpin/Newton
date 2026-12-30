@@ -46,6 +46,7 @@ def main():
     app = QApplication(sys.argv[:1])
     ctx, registry = bootstrap.build(secrets=SecretStore(tool=None), image_processor=process_image)
     bridge = Bridge(registry, ctx.events)
+    ctx.settings.set("onboarding.done", not any(r.startswith("welcome") for r in sys.argv[2:]))
     host = webview.WebHost(bridge, ctx.services["attachments"])
     routes = sys.argv[2:] or ["home", "chat", "tasks", "focus", "study", "calendar", "notes",
                               "pdf", "research", "settings"]

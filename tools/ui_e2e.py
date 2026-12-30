@@ -2,7 +2,7 @@
 
     .venv/bin/python tools/ui_e2e.py [OUTDIR]
 
-Connect your own key, ask with a screenshot, save the answer to notes, bookmark
+Go through first-run setup, connect your own key, ask with a screenshot, save the answer to notes, bookmark
 it, add a task and start the focus timer. Throwaway data, in-memory key store.
 """
 
@@ -63,7 +63,7 @@ def main() -> int:
     ctx, registry = bootstrap.build(secrets=SecretStore(tool=None), image_processor=process_image)
     bridge = Bridge(registry, ctx.events)
     host = webview.WebHost(bridge, ctx.services["attachments"])
-    window = webview.MainWindow(host, "settings/providers", "dark", lambda: None)
+    window = webview.MainWindow(host, "home", "dark", lambda: None)
     window.resize(1200, 760)
     window.show()
     wait(2500)
@@ -103,8 +103,7 @@ def main() -> int:
             print(f"FAIL {name}: {exc}")
         window.grab().save(str(out / (name.split()[0] + ".png")))
 
-    def connect():
-        go("settings/providers", "document.querySelector('.connect-card')")
+    def fill_connect():
         js("$set(document.querySelector('.connect-card select[aria-label=Provider]'), 'custom')")
         js(f"$set(document.querySelector('.connect-card input[placeholder=\"https://example.com/v1\"]'),"
            f" 'http://127.0.0.1:{server.server_port}/v1')")
@@ -112,7 +111,39 @@ def main() -> int:
         js("$t('.connect-card button', 'List models').click()")
         until("document.querySelector('.connect-card select[aria-label=Model] option')")
         js("$t('.connect-card button', 'Save').click()")
+
+    def connect():
+        go("settings/providers", "document.querySelector('.connect-card')")
+        fill_connect()
         until("document.querySelector('.list li')")
+
+    def first_run():
+        until("document.querySelector('.welcome')")
+        js(HELPERS)
+        js("$t('.welcome button', '18 or older').click()")
+        until("document.querySelector('.welcome .mascot-card')")
+        js("$t('.welcome .mascot-card span', 'Mochi').closest('button').click()")
+        until("document.querySelector('.mascot-card[aria-pressed=true]')?.textContent === 'Mochi'")
+        window.grab().save(str(out / "first-run-mascot.png"))
+        js("$t('.welcome button', 'Next').click()")
+        until("document.querySelector('.welcome .connect-card')")
+        window.grab().save(str(out / "first-run-provider.png"))
+        fill_connect()
+        until("document.querySelector('.shortcut-check')")
+        ctx.emit("app.shortcut", {"name": "panel"})
+        until("document.querySelector('.shortcut-check.ok')")
+        window.grab().save(str(out / "first-run-shortcuts.png"))
+        js("$t('.welcome button', 'Look around first').click()")
+        until("document.querySelector('.view[data-view=home]')")
+        assert ctx.settings.get("onboarding.done") and ctx.settings.get("onboarding.age") == "adult"
+
+    def under_18():
+        ctx.settings.set("onboarding.age", "under18")
+        go("settings/providers", "document.querySelector('.connect-card select[aria-label=Provider]')")
+        offered = js("[...document.querySelector('.connect-card select[aria-label=Provider]').options]"
+                     ".map((o) => o.value).join()")
+        assert offered == "anthropic,openai,custom,ollama", f"offered: {offered}"
+        ctx.settings.set("onboarding.age", "adult")
 
     def ask():
         go("chat", "document.querySelector('.composer textarea')")
@@ -156,8 +187,10 @@ def main() -> int:
         assert ctx.settings.get("mascot.preset") == "apple", "preset not saved"
         wait(400)
 
-    for name, action in (("mascot preset changes", mascot), ("connect your own key", connect), ("ask with a screenshot", ask),
-                         ("keep the answer", keep), ("task added", task), ("focus started", focus)):
+    for name, action in (("first-run setup", first_run), ("under-18 is not offered Gemini", under_18),
+                         ("mascot preset changes", mascot), ("connect your own key", connect),
+                         ("ask with a screenshot", ask), ("keep the answer", keep), ("task added", task),
+                         ("focus started", focus)):
         step(name, action)
     for line in errors[:10]:
         print("  JS", line[:200])

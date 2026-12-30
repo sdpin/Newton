@@ -111,13 +111,16 @@ def bound_images(turns: list) -> list:
     return turns
 
 
+# Without this the search index keeps the words of deleted messages.
+SECURE_SEARCH = "INSERT INTO messages_fts(messages_fts, rank) VALUES ('secure-delete', 1)"
+
 class ChatModule(Module):
     id = "chat"
     title = "AI Workspace"
     description = "Ask doubts with screenshots and keep every explanation."
     optional = False
     order = 10
-    migrations = (SCHEMA, ADD_PAGES)
+    migrations = (SCHEMA, ADD_PAGES, SECURE_SEARCH)
 
     def __init__(self, ctx):
         super().__init__(ctx)

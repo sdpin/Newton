@@ -1,0 +1,30 @@
+# Maintainer: sdpin
+pkgname=newton-companion
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Study companion for KDE Plasma, using your own AI key"
+arch=('any')
+url="https://github.com/sdpin/Newton"
+license=('MIT')
+depends=('python' 'pyside6' 'qt6-webengine' 'layer-shell-qt' 'spectacle' 'libsecret' 'python-anthropic'
+         'hicolor-icon-theme')
+makedepends=('git')
+source=("$pkgname::git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+package() {
+    cd "$pkgname"
+    local app="$pkgdir/usr/lib/newton" id=io.github.newton.Companion
+    install -d "$app" "$pkgdir/usr/bin" "$pkgdir/usr/share/applications"
+    cp -r newton bin LICENSES THIRD_PARTY_NOTICES.md "$app/"
+    find "$app" -name __pycache__ -prune -exec rm -rf {} +
+    python -m compileall -q -s "$pkgdir" "$app/newton"
+    ln -s /usr/lib/newton/bin/newton "$pkgdir/usr/bin/newton"
+    ln -s /usr/lib/newton/bin/newton-ctl "$pkgdir/usr/bin/newton-ctl"
+    PYTHONDONTWRITEBYTECODE=1 python -c 'from pathlib import Path
+from newton.desktop import integration
+print(integration.desktop_entry(Path("/usr/lib/newton")), end="")' >"$pkgdir/usr/share/applications/$id.desktop"
+    sed -i "s|^Icon=.*|Icon=$id|" "$pkgdir/usr/share/applications/$id.desktop"
+    install -Dm644 newton/ui/mascot/idle.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

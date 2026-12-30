@@ -1,0 +1,42 @@
+# Everything a new user does, on a fresh Arch system: install, test, run, remove,
+# then the same for the package.
+name: check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  clean-arch:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 30
+    steps:
+      - name: System packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git sudo nodejs ttf-dejavu \
+            python pyside6 qt6-webengine layer-shell-qt spectacle libsecret python-anthropic hicolor-icon-theme
+      - uses: actions/checkout@v7
+      - name: A new user with a copy of the source
+        run: |
+          useradd -m student
+          cp -a "$GITHUB_WORKSPACE" /home/student/Newton
+          chown -R student:student /home/student/Newton
+      - name: JavaScript syntax
+        run: for f in newton/ui/web/js/*.js newton/ui/web/js/views/*.js; do node --check "$f"; done
+      - name: install.sh, tests, the app and uninstall.sh
+        run: su student -c 'cd ~/Newton && QTWEBENGINE_DISABLE_SANDBOX=1 tools/clean_install_test.sh'
+      - name: The package
+        run: |
+          su student -c 'cp -r ~/Newton/packaging/aur /tmp/aur && cd /tmp/aur &&
+            sed -i "s|^source=.*|source=(\"\$pkgname::git+file:///home/student/Newton\")|" PKGBUILD &&
+            makepkg --noconfirm'
+          pacman -U --noconfirm /tmp/aur/*.pkg.tar.zst
+          newton check
+          test -f /usr/share/applications/io.github.newton.Companion.desktop
+          pacman -R --noconfirm newton-companion
+          test ! -e /usr/lib/newton

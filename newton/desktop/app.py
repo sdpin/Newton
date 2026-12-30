@@ -2,6 +2,7 @@
 
 import logging
 import logging.handlers
+import shutil
 import signal
 import sys
 
@@ -11,6 +12,7 @@ from PySide6.QtCore import (
     QIODevice,
     QLockFile,
     QObject,
+    QProcess,
     Qt,
     QTimer,
     QUrl,
@@ -96,7 +98,7 @@ class DesktopApp(QObject):
         self._release = QTimer(self, interval=RELEASE_WINDOW_AFTER_MS, singleShot=True,
                                timeout=self._release_window)
         self.server = ipc.Server(self)
-        self.server.received.connect(self.command)
+        self.server.received.connect(self.remote_command)
         self.tray = None
 
     def start(self):
@@ -137,6 +139,12 @@ class DesktopApp(QObject):
         self.tray.show()
 
     # -- commands (IPC, tray, mascot) ---------------------------------------
+    def remote_command(self, name: str):
+        """A command from outside: a global shortcut or newton-ctl."""
+        if name in integration.SHORTCUTS:
+            self.ctx.emit("app.shortcut", {"name": name})
+        self.command(name)
+
     def command(self, name: str):
         if name == "show":
             self.open_route(None)
@@ -211,6 +219,9 @@ class DesktopApp(QObject):
         self.capturer.capture(done, self._capture_delay())
 
     def lens_search(self):
+        if "lens" not in self.registry.modules:
+            self.notify("Google Lens", "Google Lens is switched off in Settings > Features.")
+            return
         try:
             from newton.desktop import lens
         except ImportError:
@@ -257,12 +268,16 @@ class DesktopApp(QObject):
         if self.tray:
             self.tray.showMessage(title, body, QIcon(str(integration.icon_path())), 6000)
 
+    def open_shortcut_settings(self) -> bool:
+        for program in ("systemsettings", "kcmshell6"):
+            if shutil.which(program):
+                return QProcess.startDetached(program, ["kcm_keys"])[0]
+        return False
+
     def open_path(self, path: str):
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     def restart(self):
-        from PySide6.QtCore import QProcess
-
         from newton.runtime import ROOT
 
         self.server.close()
@@ -313,7 +328,8 @@ def run(command: str = "show", hidden: bool = False, verbose: bool = False) -> i
 
     if command != "show":
         QTimer.singleShot(400, lambda: desktop.command(command))
-    elif not hidden and desktop.ctx.settings.get("startup.open_window"):
+    elif not hidden and (desktop.ctx.settings.get("startup.open_window")
+                         or not desktop.ctx.settings.get("onboarding.done")):
         desktop.open_route("home")
 
     code = app.exec()

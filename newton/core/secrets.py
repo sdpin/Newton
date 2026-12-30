@@ -63,6 +63,11 @@ class SecretStore:
             return self._cache[profile_id]
         return os.environ.get(ENV_FALLBACK.get(kind, ""), "")
 
+    def clear_all(self) -> None:
+        self._session.clear()
+        self._cache.clear()
+        self._run("clear", "application", "newton")
+
     def delete(self, profile_id: str) -> None:
         self._session.pop(profile_id, None)
         self._cache.pop(profile_id, None)

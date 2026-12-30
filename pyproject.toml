@@ -7,6 +7,8 @@ name = "newton"
 dynamic = ["version"]
 description = "Study companion for KDE Plasma"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.14"
 # PySide6 comes from the distribution (pacman), never from PyPI.
 dependencies = ["anthropic>=2.25,<3"]

@@ -4,10 +4,11 @@
 - [ ] A real answer from each provider you care about; bad key, offline, rate limit
 - [ ] Three shortcuts, region capture and cancel, Google Lens in your browser
 - [ ] Mascot: click, drag, full screen, 125% scale
-- [ ] install.sh on a clean account, twice; uninstall.sh with and without --purge
+- [x] install.sh twice and uninstall.sh both ways on a clean system (automated)
 
 ## Project
-- [ ] Choose a licence
+- [x] Licence: MIT
+- [ ] Publish the package to the AUR
 - [ ] Legal review of PRIVACY.md and the provider terms
 
 ## Later

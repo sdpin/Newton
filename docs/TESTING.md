@@ -28,7 +28,12 @@ Settings and stop the terminal with Ctrl+C.
 
 Gemini requires users to be 18 or older, and Google may review free-tier content.
 
-## 3. Things only a person can check
+## 3. A clean install
+
+GitHub runs `tools/clean_install_test.sh` and builds the package on a fresh Arch system for every
+push (`.github/workflows/check.yml`). It needs the system `pyside6` package to run by hand.
+
+## 4. Things only a person can check
 
 | Try | Expect |
 |---|---|

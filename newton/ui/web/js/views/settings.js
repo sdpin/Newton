@@ -11,6 +11,7 @@
     { id: "custom", label: "Custom endpoint" },
     { id: "ollama", label: "Ollama (local)" },
   ];
+  const ADULT_ONLY = ["gemini", "openrouter"]; // the same rule is enforced in newton/ai/manager.py
   const ROLES = [["default", "Chat", "Questions and follow-ups"], ["study", "Study explanations", "Teaching answers and practice"], ["research", "Research", "Research reports"]];
 
   const save = async (key, value) => { if (await G.try("app.set_setting", { key, value })) G.settings[key] = value; };
@@ -26,7 +27,8 @@
   function connectCard(profile, done) {
     const serviceOf = (p) => (p.kind === "openai" && p.base_url ? "custom" : p.kind);
     const kind = () => (service.value === "custom" ? "openai" : service.value);
-    const service = G.select(SERVICES.map((s) => [s.id, s.label]), profile ? serviceOf(profile) : "gemini", () => reset());
+    const offered = SERVICES.filter((s) => !(G.settings["onboarding.age"] === "under18" && ADULT_ONLY.includes(s.id)));
+    const service = G.select(offered.map((s) => [s.id, s.label]), profile ? serviceOf(profile) : offered[0].id, () => reset());
     service.setAttribute("aria-label", "Provider");
     const key = h("input.input", { type: "password", autocomplete: "off", oninput: () => stale() });
     const url = h("input.input", { value: (profile && profile.base_url) || "", oninput: () => stale() });
@@ -164,6 +166,8 @@
   function general(body) {
     body.append(
       row("Theme", null, G.select([["dark", "Dark"], ["light", "Light"], ["system", "System"]], G.settings.theme, (v) => save("theme", v))),
+      row("Your age", "Some providers do not allow under-18s", G.select([["", "Not said"], ["adult", "18 or older"], ["under18", "Under 18"]],
+        G.settings["onboarding.age"], (v) => save("onboarding.age", v))),
       text("student.exam", "Target exam"), text("student.exam_date", "Exam date", "date"),
       text("study.daily_goal_minutes", "Daily study goal (minutes)", "number"),
       toggle("reminders.enabled", "Reminders", "Desktop notifications for what is due"),
@@ -240,7 +244,8 @@
       row("Back up", "Database and screenshots, no API keys", G.button("Create backup", { onclick: async () => {
         const r = await G.try("app.backup");
         if (r) { G.toast(`Saved ${r.path}`, { timeout: 8000 }); body.replaceChildren(); data(body); } } })),
-      h("div.stack.restore", h("div", h("div", "Restore from a backup"), h("div.field-hint", "A zip made by Create backup")),
+      toggle("backup.automatic", "Back up automatically", "Once a day, kept on this computer. The newest 7 are kept"),
+      h("div.stack.restore", h("div", h("div", "Restore from a backup"), h("div.field-hint", "A zip made by Newton")),
         pick, h("div.row", path, restore)),
       row("Data folder", null, G.button("Open", { onclick: () => G.try("app.open_data_folder") })),
       row("Delete everything", "Conversations, notes, tasks and saved keys", G.button("Delete…", { kind: "danger", onclick: async () => {
@@ -256,6 +261,9 @@
         info.licenses_dir && h("p.small.muted", "Full licence texts: ", h("code.wrap-anywhere", info.licenses_dir))),
       info.notices ? G.md(info.notices, h("div.prose.notices")) : h("p.muted", "THIRD_PARTY_NOTICES.md was not found."));
   }
+
+  G.connectCard = connectCard;
+  G.mascotPicker = looks;
 
   G.view({ id: "settings", title: "Settings", icon: "settings", order: 999, async mount(root, arg) {
     const current = SECTIONS.some((s) => s[0] === arg) ? arg : "providers";

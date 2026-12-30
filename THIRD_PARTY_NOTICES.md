@@ -1,6 +1,6 @@
 # Third-party notices
 
-These parts stay under their own licences. Nothing in the Newton licence limits your rights
+Newton itself is MIT licensed (see `LICENSE`). These parts stay under their own licences. Nothing in the Newton licence limits your rights
 under them. Full licence texts are in `LICENSES/`.
 
 ## Used from your operating system (not shipped)
@@ -21,7 +21,8 @@ engineer Newton as far as needed to debug such modifications.
 - markdown-it. MIT. (C) Vitaly Puzrin, Alex Kocharin. Bundles entities (BSD-2-Clause,
   (C) Felix Boehm) and linkify-it, mdurl, uc.micro, punycode.js (MIT).
 - DOMPurify. Used under Apache-2.0. (C) Cure53 and other contributors.
+- Lucide icons. ISC, with parts under MIT. (C) Lucide Contributors.
 
-## Installed by pip on your machine
-- anthropic (Apache-2.0) and its dependencies.
-  Audit the full tree before release.
+## Installed from your distribution or PyPI (not shipped)
+- anthropic (Apache-2.0) and its dependencies. The full tree was checked on 2026-12-30: Apache-2.0,
+  MIT, BSD-3-Clause and PSF-2.0 only.

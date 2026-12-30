@@ -1,6 +1,6 @@
 # Contributing to Newton
 
-No licence has been chosen yet, so ask before putting substantial work into a change.
+Newton is [MIT licensed](LICENSE); contributions are accepted under the same licence.
 
 ## Set up
 
@@ -19,6 +19,7 @@ most tests also run headless.
     .venv/bin/python tools/ui_e2e.py                       # clicks through the UI, headless
     .venv/bin/python tools/smoke.py /tmp/newton-shots      # renders every page to PNG
     .venv/bin/python tools/qml_check.py /tmp/newton-qml    # renders mascot and panel
+    tools/clean_install_test.sh                            # install, run, remove as a new user
 
 All of these use temporary data and leave your own data and keyring alone. No test may need a real
 API key or the network.

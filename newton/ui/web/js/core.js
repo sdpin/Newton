@@ -500,7 +500,9 @@
     G.on("app.navigate", ({ route }) => G.go(route));
     G.on("app.toast", ({ message, kind }) => G.toast(message, { kind }));
     window.addEventListener("hashchange", render);
-    if (!location.hash) history.replaceState(null, "", "#home");
+    const fresh = !settings["onboarding.done"] && (!location.hash || location.hash === "#home");
+    if (fresh) history.replaceState(null, "", "#welcome");
+    else if (!location.hash) history.replaceState(null, "", "#home");
     await render();
     document.body.dataset.ready = "true";
   };

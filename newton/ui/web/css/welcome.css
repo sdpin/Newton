@@ -1,0 +1,5 @@
+/* First-run screen only. */
+.welcome { max-width: 40rem; }
+.welcome kbd { white-space: nowrap; }
+.shortcut-check { padding: var(--space-3) var(--space-4); border: 1px dashed var(--color-border-strong); border-radius: var(--radius-md); }
+.shortcut-check.ok { border-style: solid; border-color: var(--color-accent); background: var(--color-accent-soft); color: var(--color-accent-text); }

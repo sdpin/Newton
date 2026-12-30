@@ -9,7 +9,8 @@ Select a question anywhere on your screen, ask about it, and keep the answer for
 key for Google Gemini, Anthropic, OpenAI, OpenRouter or any OpenAI-compatible endpoint, or run a
 local model with Ollama. Keys are kept in your desktop keyring, never in the project files.
 
-Version 0.1.0 · Arch Linux + KDE Plasma (Wayland) · [Testing](docs/TESTING.md) ·
+Version 0.1.0 · Arch Linux + KDE Plasma (Wayland) · MIT ·
+[Getting started](docs/STUDENT.md) · [Testing](docs/TESTING.md) ·
 [Roadmap](docs/ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 ## Features
@@ -47,10 +48,15 @@ The script lists any missing Arch packages (`pyside6`, `qt6-webengine`, `layer-s
 creates `.venv`, installs `requirements.txt` and adds the menu entry and shortcuts. Keep the
 folder where it is, or run the script again after moving it.
 
+To install it as a system package instead:
+
+    cd packaging/aur && makepkg -si
+
 ## First run
 
 1. Open **Newton** from the application menu, or run `bin/newton`.
-2. Go to **Settings > AI provider**, choose a provider, paste your key, **List models**, **Save**.
+2. The setup asks your age, lets you pick a mascot, connects a provider with your key and checks
+   the shortcuts.
 3. Press **Meta+Alt+G**, drag over a question and ask.
 
 To try everything without a key, see [docs/TESTING.md](docs/TESTING.md).
@@ -69,7 +75,8 @@ To try everything without a key, see [docs/TESTING.md](docs/TESTING.md).
 Google's Gemini API terms require you to be **18 or older**, and forbid apps that are directed
 towards, or likely to be used by, anyone under 18. A parent's key or an age checkbox does not
 change that. On the free tier, Google may review what you send. If a user is under 18, choose
-another provider.
+another provider: answering "under 18" in the setup blocks Gemini and OpenRouter. Offering Gemini
+in a study app at all is at your own risk. See [docs/research/age-terms.md](docs/research/age-terms.md).
 
 ## Shortcuts and commands
 
@@ -88,7 +95,7 @@ another provider.
 
 Conversations, screenshots, notes and study history stay in `~/.local/share/newton`. Messages and
 attachments leave your computer only when you send them to your provider or search with Google
-Lens. See [PRIVACY.md](PRIVACY.md).
+Lens. Newton backs the data up once a day and keeps seven copies. See [PRIVACY.md](PRIVACY.md).
 
 AI answers can be wrong. Check them against NCERT, a teacher or an official key. Do not use Newton
 during tests or exams. Newton is not affiliated with NTA, any IIT, Google or KDE.
@@ -121,4 +128,4 @@ software is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Licence
 
-No licence has been chosen yet: all rights are reserved.
+[MIT](LICENSE). Third-party parts keep their own licences.

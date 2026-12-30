@@ -26,6 +26,9 @@ class FakeSecrets:
     def delete(self, pid):
         self.keys.pop(pid, None)
 
+    def clear_all(self):
+        self.keys.clear()
+
 
 class CoreTest(unittest.TestCase):
     def setUp(self):

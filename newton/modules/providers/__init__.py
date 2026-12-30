@@ -146,6 +146,7 @@ class ProvidersModule(Module):
         cls = PROVIDERS.get(kind)
         if cls is None:
             raise ApiError("Unknown provider type.")
+        self.ai.check_allowed(kind, base_url.strip())
         base_url = base_url.strip().rstrip("/")
         if base_url == cls.default_base_url:
             base_url = ""
@@ -153,7 +154,7 @@ class ProvidersModule(Module):
         profile = self.ai.profile(profile_id) if profile_id else None
         # A saved key is only reused for the same service at the same address.
         if not api_key and profile and (profile["kind"], profile["base_url"]) == (kind, base_url):
-            api_key = self.ctx.secrets.get(profile_id, kind)
+            api_key = self.ctx.secrets.get(profile_id, "" if base_url else kind)
         if base_url:
             http.check_url(base_url, bool(api_key))
         if cls.needs_key and not api_key and not (base_url and http.is_local(base_url)):

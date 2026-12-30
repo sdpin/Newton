@@ -17,7 +17,7 @@ checked by a person.
 |---|---|---|
 | 1. Prove it | A real API key, an hour of use, what broke | Fix it |
 | 2. Good answers | Pick the past papers; spot-check scoring | Test harness, run, tune prompts |
-| 3. Installable | Licence, who it is for | First-run screen, packaging, backup |
+| 3. Installable | Legal review, AUR account | Done |
 | 4. Deeper study | Which of the three matters most | Build it |
 
 ## 1. Prove it on a real desktop (next)
@@ -25,7 +25,7 @@ checked by a person.
 Nothing else counts until this passes.
 
 - Add a real key and ask ten real questions, including diagrams and handwriting
-- Work through section 3 of [TESTING.md](TESTING.md): shortcuts, capture, Lens, mascot, full screen
+- Work through section 4 of [TESTING.md](TESTING.md): shortcuts, capture, Lens, mascot, full screen
 - Fix what breaks
 
 **Done when:** every row in that table behaves, and a week of normal use produces no crash.
@@ -41,16 +41,13 @@ The most important quality measure, and still unmeasured.
 
 **Done when:** we can say how often each recommended model is right, from our own run.
 
-## 3. Ready for someone else to install
+## 3. Ready for someone else to install (done in 0.1.0)
 
-- Choose a licence
-- First-run screen: add a key, grant shortcuts, choose one of the eight mascots
-- Clean-machine test of `install.sh` and `uninstall.sh`; an AUR package
-- Automatic periodic backup
-- Decide what under-18 users get, since Gemini is not an option for them
-- Legal review of the privacy notice
+MIT licence, first-run setup, clean-system install test, Arch package recipe, daily backup, and an
+age rule for providers. Still open:
 
-**Done when:** a new person can install and ask a first question without help.
+- A lawyer has not reviewed the privacy notice
+- The package is not published to the AUR (needs the owner's AUR account)
 
 ## 4. Deeper study features
 

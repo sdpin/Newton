@@ -1,23 +1,31 @@
 """Application settings, module switches, backup and data deletion."""
 
+import logging
 import platform
 import shutil
 import sqlite3
 import tempfile
+import threading
 import time
 import zipfile
 from pathlib import Path
 
 import newton
+from newton import __version__, paths
 from newton.core import mascots
-from newton import __version__
 from newton.core.registry import ApiError, Module, background
 from newton.core.settings import DEFAULTS
+
+log = logging.getLogger(__name__)
 
 WIPE_PHRASE = "DELETE"
 ROOT = Path(newton.__file__).resolve().parent.parent
 NUMBER_LIMITS = {"ai.monthly_token_limit": 2_000_000_000}  # others stop at 100 000
 MAX_RESTORE_BYTES = 4 * 1024 ** 3
+AUTO_KEEP = 7
+AUTO_AFTER_S = 20 * 3600  # "daily", without drifting later each day
+AUTO_FIRST_CHECK_S, AUTO_CHECK_S = 60, 3600
+AGES = ("", "adult", "under18")
 
 
 def backup_folder() -> Path:
@@ -31,6 +39,17 @@ class AppModule(Module):
     description = "Settings, backups and privacy."
     optional = False
     order = 0
+
+    def __init__(self, ctx):
+        super().__init__(ctx)
+        self._data_lock = threading.RLock()  # backups, restore and wipe never overlap
+        self._stop = threading.Event()
+
+    def start(self):
+        threading.Thread(target=self._auto_backup_loop, name="auto-backup", daemon=True).start()
+
+    def shutdown(self):
+        self._stop.set()
 
     def api(self):
         return {
@@ -47,6 +66,7 @@ class AppModule(Module):
             "mascot": self.mascot,
             "wipe": background(self.wipe),
             "open_data_folder": self.open_data_folder,
+            "open_shortcut_settings": self.open_shortcut_settings,
             "restart": self.restart,
         }
 
@@ -89,6 +109,8 @@ class AppModule(Module):
             value = max(0, min(int(value), NUMBER_LIMITS.get(key, 100_000)))
         elif not isinstance(value, type(default)):
             raise ApiError(f"Wrong type for {key}.")
+        if key == "onboarding.age" and value not in AGES:
+            raise ApiError("Unknown age group.")
         self.ctx.settings.set(key, value)
         desktop = self._desktop()
         if desktop:
@@ -116,30 +138,68 @@ class AppModule(Module):
 
     def backup(self):
         """One zip with a consistent database copy and every attachment. No API keys."""
-        folder = backup_folder()
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        if (folder / f"newton-backup-{stamp}.zip").exists():
-            stamp += f"-{time.time_ns() % 1_000_000:06d}"
-        target = folder / f"newton-backup-{stamp}.zip"
-        snapshot = self.ctx.data_dir / f"backup-{stamp}.sqlite3"
-        try:
-            self.db.backup(snapshot)
-            with zipfile.ZipFile(target, "x", zipfile.ZIP_DEFLATED) as archive:
-                target.chmod(0o600)
-                archive.write(snapshot, "newton.sqlite3")
-                for file in (self.ctx.data_dir / "attachments").glob("*"):
-                    archive.write(file, f"attachments/{file.name}")
-        finally:
-            snapshot.unlink(missing_ok=True)
-        return {"path": str(target)}
+        return {"path": str(self._write_backup(backup_folder()))}
+
+    def _write_backup(self, folder: Path) -> Path:
+        with self._data_lock:
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            if (folder / f"newton-backup-{stamp}.zip").exists():
+                stamp += f"-{time.time_ns() % 1_000_000:06d}"
+            target = folder / f"newton-backup-{stamp}.zip"
+            partial = folder / f".{target.name}.part"  # a crash must not leave half a backup
+            snapshot = self.ctx.data_dir / f"backup-{stamp}.sqlite3"
+            try:
+                self.db.backup(snapshot)
+                with zipfile.ZipFile(partial, "x", zipfile.ZIP_DEFLATED) as archive:
+                    partial.chmod(0o600)
+                    archive.write(snapshot, "newton.sqlite3")
+                    for file in (self.ctx.data_dir / "attachments").glob("*"):
+                        archive.write(file, f"attachments/{file.name}")
+                partial.replace(target)
+            finally:
+                snapshot.unlink(missing_ok=True)
+                partial.unlink(missing_ok=True)
+            return target
+
+    def _auto_folder(self) -> Path:
+        return paths.private_dir(self.ctx.data_dir / "backups-auto")
+
+    def auto_backup(self) -> Path | None:
+        """At most one a day, the newest few kept. Does nothing when switched off."""
+        with self._data_lock:
+            if not self.ctx.settings.get("backup.automatic"):
+                return None
+            folder = self._auto_folder()
+            newest = max((f.stat().st_mtime for f in folder.glob("newton-backup-*.zip")), default=0)
+            if time.time() - newest < AUTO_AFTER_S:
+                return None
+            written = self._write_backup(folder)
+            for old in sorted(folder.glob("newton-backup-*.zip"))[:-AUTO_KEEP]:
+                old.unlink(missing_ok=True)
+            return written
+
+    def _auto_backup_loop(self):
+        wait = AUTO_FIRST_CHECK_S
+        while not self._stop.wait(wait):
+            wait = AUTO_CHECK_S
+            try:
+                self.auto_backup()
+            except Exception:  # a full disk must not stop later attempts
+                log.exception("automatic backup failed")
 
     def backups(self):
-        """Backups in the folder backup() writes to, newest first."""
-        files = sorted(backup_folder().glob("newton-backup-*.zip"), reverse=True)
-        return [{"path": str(f), "name": f.name, "bytes": f.stat().st_size} for f in files[:20]]
+        """Manual and automatic backups, newest first."""
+        found = [(f, "") for f in backup_folder().glob("newton-backup-*.zip")]
+        found += [(f, " (automatic)") for f in self._auto_folder().glob("newton-backup-*.zip")]
+        found.sort(key=lambda item: item[0].name, reverse=True)
+        return [{"path": str(f), "name": f.name + note} for f, note in found[:20]]
 
     def restore(self, path: str, confirm: bool = False):
         """Replace all data with a backup's, after backing up what is there now."""
+        with self._data_lock:
+            return self._restore(path, confirm)
+
+    def _restore(self, path: str, confirm: bool):
         if confirm is not True:
             raise ApiError("Confirm the restore first.")
         source = Path(path.strip()).expanduser()
@@ -227,11 +287,14 @@ class AppModule(Module):
         }
 
     def wipe(self, confirm: str):
-        """Delete every record, attachment and saved key. Settings return to defaults."""
+        """Delete every record, attachment, automatic backup and saved key."""
         if confirm != WIPE_PHRASE:
             raise ApiError(f"Type {WIPE_PHRASE} to confirm.")
-        for profile in self.db.query("SELECT id FROM ai_profiles"):
-            self.ctx.secrets.delete(profile["id"])
+        with self._data_lock:
+            return self._erase()
+
+    def _erase(self):
+        self.ctx.secrets.clear_all()  # including keys a restore left without a profile
         tables = [
             r["name"] for r in self.db.query(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' "
@@ -247,10 +310,20 @@ class AppModule(Module):
                     self.db.execute(f'DELETE FROM "{table}"')
         finally:
             conn.execute("PRAGMA foreign_keys = ON")
+        for index in self.db.query("SELECT name FROM sqlite_master WHERE sql LIKE 'CREATE VIRTUAL%fts5%'"):
+            self.db.execute(f'INSERT INTO "{index["name"]}"("{index["name"]}") VALUES (\'rebuild\')')
         conn.execute("VACUUM")
-        for file in (self.ctx.data_dir / "attachments").glob("*"):
-            file.unlink(missing_ok=True)
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        for folder in ("attachments", "backups-auto"):
+            for file in (self.ctx.data_dir / folder).glob("*"):
+                file.unlink(missing_ok=True)
         return {"restart_required": True}
+
+    def open_shortcut_settings(self):
+        desktop = self._desktop()
+        if not desktop or not desktop.open_shortcut_settings():
+            raise ApiError("Open System Settings, then Keyboard, then Shortcuts.")
+        return True
 
     def open_data_folder(self):
         desktop = self._desktop()

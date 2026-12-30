@@ -1,5 +1,6 @@
 """Provider profiles (stored in SQLite) and their keys (stored in the keyring)."""
 
+import dataclasses
 import time
 import uuid
 from urllib.parse import urlsplit
@@ -18,6 +19,17 @@ PROVIDERS = {  # Gemini first: it is the primary provider for this product
 }
 
 ROLES = ("default", "study", "research")
+# Providers whose terms require users to be 18 or older: docs/research/age-terms.md.
+ADULT_ONLY = {
+    "gemini": "Google does not allow anyone under 18 to use Gemini. Choose another provider.",
+    "openrouter": "OpenRouter requires users to be 18 or older. Choose another provider.",
+}
+ADULT_ONLY_HOSTS = {"generativelanguage.googleapis.com": "gemini", "openrouter.ai": "openrouter"}
+UNDER_18_NOTE = (
+    "The student is under 18. Keep everything age-appropriate. If they mention being in danger "
+    "or wanting to harm themselves, respond with care and urge them to tell a trusted adult now; "
+    "in India, Tele-MANAS (14416) is free and open all hours.\n\n"
+)
 
 SCHEMA = """
 CREATE TABLE ai_profiles (
@@ -49,6 +61,14 @@ class AiManager:
         self.secrets = secrets
         db.migrate("ai", [SCHEMA, USAGE_SCHEMA])
 
+    def under_18(self) -> bool:
+        return self.settings.get("onboarding.age") == "under18"
+
+    def check_allowed(self, kind: str, base_url: str = "") -> None:
+        kind = ADULT_ONLY_HOSTS.get(urlsplit(base_url).hostname, kind)  # a custom endpoint too
+        if kind in ADULT_ONLY and self.under_18():
+            raise ProviderError(ADULT_ONLY[kind])
+
     # -- profiles -----------------------------------------------------------
     def kinds(self) -> list[dict]:
         return [
@@ -76,6 +96,7 @@ class AiManager:
         cls = PROVIDERS.get(kind)
         if cls is None:
             raise ProviderError("Unknown provider type.")
+        self.check_allowed(kind, data.get("base_url") or "")
         model = (data.get("model") or cls.default_model).strip()
         if not model:
             raise ProviderError("Choose a model first.")
@@ -142,6 +163,7 @@ class AiManager:
         return profile
 
     def provider(self, profile: dict):
+        self.check_allowed(profile["kind"], profile["base_url"])
         cls = PROVIDERS[profile["kind"]]
         key = self.secrets.get(profile["id"], profile["kind"])
         # Environment keys are only for the official host, never a custom endpoint.
@@ -176,6 +198,8 @@ class AiManager:
 
         def metered(request, cancel):
             self.check_limit()
+            if self.under_18():
+                request = dataclasses.replace(request, system=UNDER_18_NOTE + request.system)
             usage, model = None, request.model
             try:
                 for event in stream(request, cancel):

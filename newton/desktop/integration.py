@@ -41,8 +41,8 @@ def _quote(path: Path) -> str:
     return f'"{escaped.replace("%", "%%")}"'
 
 
-def icon_path() -> Path:
-    return ROOT / "newton" / "ui" / "mascot" / "idle.svg"
+def icon_path(root: Path = ROOT) -> Path:
+    return root / "newton" / "ui" / "mascot" / "idle.svg"
 
 
 def desktop_entry(root: Path = ROOT) -> str:
@@ -53,7 +53,7 @@ def desktop_entry(root: Path = ROOT) -> str:
         "GenericName=Study Companion",
         "Comment=Study companion for JEE preparation",
         f"Exec={_quote(root / 'bin' / 'newton')}",
-        f"Icon={icon_path()}",
+        f"Icon={icon_path(root)}",
         "Terminal=false",
         "Categories=Education;",
         f"StartupWMClass={APP_ID}",
